@@ -1,5 +1,5 @@
 import { loadSignals, pct } from "./load.ts";
-import type { Signals } from "../core/signals.ts";
+import type { Signals } from "../core/signals.js";
 
 console.log("v3 sentadilla — calibración por percentiles sobre frames con gate abierto");
 console.log("modelo  frames_gate   p90(zero)  p50   p5(one)   rango");

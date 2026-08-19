@@ -1,6 +1,6 @@
 import { loadSignals, pct } from "./load.ts";
-import { Machine } from "../core/machine.ts";
-import type { Signals } from "../core/signals.ts";
+import { Machine } from "../core/machine.js";
+import type { Signals } from "../core/signals.js";
 
 const base = { visMin: 0.6, visDrop: 0.45, graceMs: 600, enter: 0.62, exit: 0.22, hyst: 0.12, start: 0.30,
                minROM: 0.55, minMs: 800, maxMs: 15000 } as const;

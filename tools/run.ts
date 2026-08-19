@@ -3,38 +3,19 @@
 //   data/states/vN.summary.json repeticiones, holds y calidad del encuadre
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { loadSignals, pct } from "./load.ts";
-import { Machine, type Config } from "../core/machine.ts";
-import { Calibrator } from "../core/calib.ts";
-import type { Signals } from "../core/signals.ts";
+import { Machine, type Config } from "../core/machine.js";
+import { configFor } from "../core/exercises.js";
+import type { Signals } from "../core/signals.js";
 
 const VIDEOS: Record<string, string> = JSON.parse(
   readFileSync("data/videos.json", "utf8"));
 
-function configFor(exercise: string, sig: Signals[]): Config {
-  const g = (f: (s: Signals) => number) => sig.filter((s) => s.ok && s.vis >= 0.6).map(f);
-  if (exercise === "plank") {
-    return { kind: "hold", visMin: 0.5, visDrop: 0.35, graceMs: 600, onMs: 800, offMs: 800, minHoldMs: 5000,
-             predicate: (s) => s.bodyIncl > 55 && s.bodyLine > 150 };
-  }
-  if (exercise === "hipthrust") {
-    const cal = new Calibrator({ invert: true, minRange: 25 });
-    return { kind: "reps", signal: (s) => s.hip,
-             effort: (s) => cal.push(s.hip, s.t),
-             visMin: 0.6, visDrop: 0.45, graceMs: 600, enter: 0.60, exit: 0.25, hyst: 0.12, start: 0.32,
-             minROM: 0.55, minMs: 600, maxMs: 15000 };
-  }
-  const cal = new Calibrator({ minRange: 0.15 });
-  return { kind: "reps", signal: (s) => s.hipNorm,
-           effort: (s) => cal.push(s.hipNorm, s.t),
-           visMin: 0.6, visDrop: 0.45, graceMs: 600, enter: 0.62, exit: 0.22, hyst: 0.12, start: 0.30,
-           minROM: 0.55, minMs: 800, maxMs: 15000 };
-}
 
 mkdirSync("data/states", { recursive: true });
 console.log("video  ejercicio    reps  parciales  holds  sostenido  detectado  gate/detectado");
 for (const [v, exercise] of Object.entries(VIDEOS)) {
   const { meta, sig } = loadSignals(`data/landmarks_heavy/${v}.jsonl`, exercise);
-  const cfg = configFor(exercise, sig);
+  const cfg = configFor(exercise);
   const m = new Machine(cfg);
   const ticks = sig.map((s) => m.step(s));
   m.finish(sig[sig.length - 1].t);

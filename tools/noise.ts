@@ -2,7 +2,7 @@
 // Métrica: residuo contra una mediana de 5 frames, sobre frames con gate abierto.
 // Aísla el temblor de alta frecuencia del movimiento real, que es lento.
 import { readFileSync } from "node:fs";
-import { computeSignals, type Frame } from "../core/signals.ts";
+import { computeSignals, type Frame } from "../core/signals.js";
 
 const VIDEOS: Record<string, string> = JSON.parse(readFileSync("data/videos.json", "utf8"));
 const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];

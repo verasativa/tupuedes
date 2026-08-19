@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { computeSignals, OneEuro, type Frame, type Signals } from "../core/signals.ts";
+import { computeSignals, OneEuro, type Frame, type Signals } from "../core/signals.js";
 
 export function loadSignals(path: string, exercise: string): { meta: any; sig: Signals[] } {
   const lines = readFileSync(path, "utf8").trim().split("\n");

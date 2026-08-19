@@ -3,7 +3,7 @@
 //   - ocluido          -> inherente a la vista de perfil, se arregla eligiendo el lado cercano
 //   - sin detección    -> no hay persona en el cuadro
 import { readFileSync } from "node:fs";
-import { P, type Frame } from "../core/signals.ts";
+import { P, type Frame } from "../core/signals.js";
 
 const NAMES: Record<number, string> = {
   [P.shoulderL]: "hombroL", [P.shoulderR]: "hombroR", [P.hipL]: "caderaL", [P.hipR]: "caderaR",
