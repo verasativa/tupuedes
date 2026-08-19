@@ -204,9 +204,11 @@ function loop() {
   $('r-frame').classList.toggle('alerta', alerta);
 
   const fps = fpsWin.reduce((a, b) => a + b, 0) / (fpsWin.length || 1);
+  const msMedia = msWin.reduce((a, b) => a + b, 0) / (msWin.length || 1);
+  if (estado === 'serie') Rec.perf(fps, msMedia);
   const fase = tick ? (FASE[$('r-ex').value]?.[tick.state] ?? tick.state.toLowerCase()) : estado;
   $('r-stats').textContent = `${fase} · ${fps.toFixed(1)} fps · `
-    + `${(msWin.reduce((a, b) => a + b, 0) / (msWin.length || 1)).toFixed(0)} ms`
+    + `${msMedia.toFixed(0)} ms`
     + (tick ? ` · gate ${tick.gate ? 'abierto' : 'cerrado'}` : '')
     + (machine?.cfg?.stepper ? ` · ${machine.cfg.stepper.count} pasos` : '')
     + (tick && machine?.cfg?.kind === 'reps' ? ` · reps ${tick.reps}` : '');

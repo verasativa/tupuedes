@@ -72,7 +72,7 @@ const Rec = (() => {
       if (cur) await this.stopSet();
       cur = {
         n: session.sets.length + 1, exercise,
-        tStart: performance.now(), landmarks: [], hr: [], events: [],
+        tStart: performance.now(), landmarks: [], hr: [], events: [], perf: [],
         batteryStart: await battery(),
       };
 
@@ -112,6 +112,21 @@ const Rec = (() => {
       return cur.n;
     },
 
+    /**
+     * Rendimiento por serie. La temperatura no es accesible desde el WebView y
+     * PressureObserver no existe en este Android, así que el throttling se mide
+     * por su efecto: si los fps sostenidos caen y los ms de inferencia suben a
+     * lo largo de la sesión, el teléfono está estrangulando. Se guarda una
+     * muestra por segundo más el resumen.
+     */
+    perf(fps, ms) {
+      if (!cur) return;
+      const t = performance.now();
+      if (t - (cur.lastPerf || 0) < 1000) return;
+      cur.lastPerf = t;
+      cur.perf.push([Math.round(t), +fps.toFixed(1), Math.round(ms)]);
+    },
+
     /** Un frame de landmarks, en el mismo formato que consume core/ y que el lab. */
     frame(f) {
       if (cur) cur.landmarks.push(f);
@@ -126,6 +141,20 @@ const Rec = (() => {
       const set = cur; cur = null;
       set.tEnd = performance.now();
       set.batteryEnd = await battery();
+      // Resumen: el promedio dice cuánto rinde, el peor 10% y la comparación
+      // entre el principio y el final de la serie dicen si se está degradando.
+      const f = set.perf.map((x) => x[1]).sort((a, b) => a - b);
+      const m = set.perf.map((x) => x[2]);
+      const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+      const head = set.perf.slice(0, 5).map((x) => x[1]);
+      const tail = set.perf.slice(-5).map((x) => x[1]);
+      set.perfResumen = f.length ? {
+        fpsMedia: +mean(f).toFixed(1),
+        fpsPeor10: f[Math.floor(f.length * 0.1)],
+        msMedia: Math.round(mean(m)),
+        fpsInicio: head.length ? +mean(head).toFixed(1) : null,
+        fpsFinal: tail.length ? +mean(tail).toFixed(1) : null,
+      } : null;
       unsubHr?.(); unsubHr = null;
 
       let blob = null;
@@ -148,6 +177,7 @@ const Rec = (() => {
         hrSamples: set.hr.length, durMs: set.tEnd - set.tStart,
         videoBytes: blob ? blob.size : 0,
         video: set.video, resolutionWarning: set.resolutionWarning,
+        perfResumen: set.perfResumen,
       };
       try {
         // Los landmarks van en JSONL, una línea por frame: mismo formato que el
@@ -159,6 +189,7 @@ const Rec = (() => {
           exercise: set.exercise, n: set.n, tStart: set.tStart, tEnd: set.tEnd,
           video: set.video, resolutionWarning: set.resolutionWarning,
           battery: { start: set.batteryStart, end: set.batteryEnd },
+          perf: set.perf, perfResumen: set.perfResumen,
           hr: set.hr, events: set.events, videoBytes: out.videoBytes,
         }, null, 2), 'utf8');
         if (blob && blob.size) {
