@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+    </application>
+
+    <!-- Permissions -->
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Mantener la pantalla encendida durante el entrenamiento (keep-awake). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- El plugin BLE aporta por manifest merger BLUETOOTH_SCAN/CONNECT y los
+         permisos legacy para API <= 30. Acá solo ajustamos dos cosas suyas: -->
+
+    <!-- 1. neverForLocation: escaneamos filtrando por el servicio Heart Rate
+         (0x180D), nunca para deducir posición. Sin este flag Android 12+
+         exige permiso de ubicación al usuario sin motivo. Va de la mano con
+         androidNeverForLocation:true en platform.js. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s"
+        tools:replace="android:usesPermissionFlags" />
+
+    <!-- 2. El plugin declara ACCESS_[FINE|COARSE]_LOCATION para su caso
+         general. Nosotros no geolocalizamos: las sacamos del merge para no
+         pedirle al usuario un permiso que la app jamás usa. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        tools:node="remove" />
+
+    <!-- Sin BLE la app no sirve para nada: que Play Store filtre el device. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="true"
+        tools:replace="android:required" />
+</manifest>

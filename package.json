@@ -1,0 +1,28 @@
+{
+  "name": "cardio",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "vendor": "mkdir -p frontend/vendor && cp node_modules/@capacitor/core/dist/capacitor.js frontend/vendor/capacitor.js && cp node_modules/@capacitor/synapse/dist/synapse.js frontend/vendor/synapse.js && cp node_modules/@capacitor-community/bluetooth-le/dist/plugin.js frontend/vendor/bluetooth-le.js && cp node_modules/@capacitor-community/keep-awake/dist/plugin.js frontend/vendor/keep-awake.js && cp node_modules/@capacitor/filesystem/dist/plugin.js frontend/vendor/filesystem.js && cp node_modules/@capacitor/share/dist/plugin.js frontend/vendor/share.js",
+    "sync": "npm run vendor && npx cap sync android",
+    "android:build": "npm run sync && cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew assembleDebug",
+    "android:install": "npm run android:build && adb install -r android/app/build/outputs/apk/debug/app-debug.apk"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.0"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^8.2.0",
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/android": "^8.5.0",
+    "@capacitor/core": "^8.5.0",
+    "@capacitor/filesystem": "^8.1.2",
+    "@capacitor/share": "^8.0.1"
+  }
+}
