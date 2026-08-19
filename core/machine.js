@@ -64,6 +64,8 @@ export class Machine {
     }
     this.closedSince = NaN;
 
+    if (this.cfg.observe) this.cfg.observe(s);
+
     if (this.cfg.kind === "hold") {
       event = this.stepHold(s);
       return this.tick(s, true, this.state === "SOSTIENE" ? 1 : 0, event);
@@ -131,6 +133,9 @@ export class Machine {
 
   stepHold(s) {
     const c = this.cfg;
+    if (Number.isFinite(s.lean)) {
+      this.maxLean = Math.max(this.maxLean ?? 0, Math.abs(s.lean));
+    }
     const good = c.predicate(s);
     if (good) {
       this.offSince = NaN;
