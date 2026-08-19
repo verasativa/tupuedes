@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+
+# Datos: pesados y derivables. Los videos crudos viven fuera del repo.
+/data/normalized/
+/data/landmarks/
+/data/landmarks_heavy/
+/data/states/
+/data/annotated/
+
+# Modelos y wasm: se descargan, no se versionan (ver README).
+/models/*.task
+/bench/models/
+/bench/vendor/
+/bench/.cert.pem
+/bench/.key.pem

@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tú puedes · reps</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #1a1c20; --text: #f2f2f2; --muted: #9a9ea6;
+    --green: #34c759; --yellow: #ffcc00; --red: #ff3b30; --accent: #4da3ff;
+    --idle: #3a3d44;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg);
+    color: var(--text); font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent; }
+
+  #cam, #ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #cam { object-fit: cover; transform: scaleX(-1); }
+  #ov { transform: scaleX(-1); }
+
+  /* El marco es un solo canal de estado: gris en reposo, verde en serie,
+     rojo solo cuando hay un problema. El rojo nunca significa "entrenando". */
+  #frame { position: absolute; inset: 8px; border: 4px solid var(--idle);
+    border-radius: 16px; pointer-events: none; transition: border-color .2s ease; }
+  #frame.serie { border-color: var(--green); }
+  #frame.alerta { border-color: var(--red); animation: blink .5s step-start infinite; }
+  #frame.pulso { border-color: var(--text); border-width: 8px; }
+  @keyframes blink { 50% { border-color: transparent; } }
+
+  /* Enorme a propósito: a 3 m sólo se leen números muy grandes. */
+  #count { position: absolute; top: calc(env(safe-area-inset-top) + 6px); left: 0; right: 0;
+    text-align: center; font-size: 26vh; line-height: .95; font-variant-numeric: tabular-nums;
+    font-weight: 500; color: var(--muted); text-shadow: 0 2px 24px rgba(0,0,0,.75);
+    transition: color .2s, transform .12s; pointer-events: none; }
+  #count.serie { color: var(--text); }
+  #count.tick { transform: scale(1.06); }
+  #count.dim { opacity: .35; }
+
+  #hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); left: 0; right: 0;
+    text-align: center; color: var(--muted); font-size: 14px; pointer-events: none; }
+
+  #bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px);
+    left: 18%; right: 18%; height: 6px; background: #2c2f3688; border-radius: 3px;
+    overflow: hidden; display: none; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--green); }
+
+  /* Una forma, no una frase: a 3 m "te falta cuerpo" no se lee, una flecha sí. */
+  #warn { position: absolute; top: 44%; left: 10%; right: 10%; background: var(--red);
+    border-radius: 14px; padding: 18px 10px; text-align: center; display: none;
+    animation: blink .5s step-start infinite; }
+  #warn .ico { font-size: 15vh; line-height: 1; color: #501313; }
+  #warn .txt { font-size: 5vh; color: #501313; margin-top: 6px; font-weight: 500; }
+
+  /* El gesto necesita dos señales distintas: que está siendo visto (la forma se
+     rellena mientras sostienes) y que se disparó (destello + audio). Sin la
+     primera no sabes si sostener más o cambiar de postura. */
+  #gest { position: absolute; top: 50%; left: 0; right: 0; height: 26vh;
+    transform: translateY(-50%); display: none; pointer-events: none; }
+  #gest svg { height: 100%; display: block; margin: 0 auto;
+    filter: drop-shadow(0 2px 20px rgba(0,0,0,.8)); }
+  #gest.on { display: block; }
+  #gest.fired { animation: fired .7s ease-out forwards; }
+  @keyframes fired { 0% { transform: translateY(-50%) scale(1); opacity: 1; }
+    25% { transform: translateY(-50%) scale(1.18); opacity: 1; }
+    100% { transform: translateY(-50%) scale(1.05); opacity: 0; } }
+
+  #gear { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: 12px;
+    width: 46px; height: 46px; border-radius: 23px; background: #0e0f1288;
+    border: 1px solid #ffffff22; color: var(--muted); font-size: 24px;
+    display: flex; align-items: center; justify-content: center; }
+  #gear.dim { opacity: .25; }
+
+  #panel { position: absolute; inset: 0; background: #0e0f12f2; padding: 18px;
+    padding-top: calc(env(safe-area-inset-top) + 18px); display: none;
+    flex-direction: column; gap: 10px; overflow: auto; }
+  #panel.on { display: flex; }
+  #panel h2 { margin: 0 0 4px; font-size: 1.1rem; font-weight: 500; }
+  #panel label { font-size: .8rem; color: var(--muted); }
+  select, button { background: var(--panel); color: var(--text); border: 1px solid #2c2f36;
+    border-radius: 10px; padding: 12px 14px; font: inherit; width: 100%; }
+  button.go { background: var(--accent); color: #041018; font-weight: 600; border: none; }
+  #stats { font: 12px/1.6 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div id="frame"></div>
+<div id="count">0</div>
+<div id="bar"><i></i></div>
+<div id="gest"><svg viewBox="0 0 100 100">
+  <defs><clipPath id="clipFill"><rect id="fillRect" x="0" y="100" width="100" height="100"/></clipPath></defs>
+  <polygon id="gLine" points="" fill="none" stroke-width="5" stroke-linejoin="round"/>
+  <polygon id="gFill" points="" clip-path="url(#clipFill)"/>
+</svg></div>
+<div id="warn"><div class="ico">&#8593;</div><div class="txt">atrás</div></div>
+<div id="hint">toca el engranaje para partir</div>
+<div id="gear">&#9881;</div>
+
+<div id="panel" class="on">
+  <h2>Tú puedes · reps</h2>
+  <label>Ejercicio</label>
+  <select id="ex"><option value="squat">Sentadilla</option><option value="plank">Plancha</option></select>
+  <label>Modelo durante la serie</label>
+  <select id="model"><option value="lite">lite</option><option value="full">full</option><option value="heavy" selected>heavy</option></select>
+  <label>Delegate / resolución</label>
+  <select id="delegate"><option value="GPU" selected>GPU</option><option value="CPU">CPU</option></select>
+  <select id="res"><option value="480">480p</option><option value="720" selected>720p</option></select>
+  <label>Extras</label>
+  <select id="extras">
+    <option value="skel">esqueleto sí, barra no</option>
+    <option value="both">esqueleto y barra</option>
+    <option value="none">sin overlay</option>
+  </select>
+  <button id="start" class="go">Arrancar cámara</button>
+  <button id="test">Medir 60 s</button>
+  <button id="stop">Detener cámara</button>
+  <div id="stats">—</div>
+</div>
+
+<script type="module">
+import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
+const $ = (i) => document.getElementById(i);
+const P = { shoulderL:11, shoulderR:12, wristL:15, wristR:16, hipL:23, hipR:24,
+            kneeL:25, kneeR:26, ankleL:27, ankleR:28 };
+const NEED = [11,12,23,24,25,26,27,28];
+const CONN = [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],
+              [23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+
+const TRI = '26,14 86,50 26,86';
+const OCT = '90.6,66.8 66.8,90.6 33.2,90.6 9.4,66.8 9.4,33.2 33.2,9.4 66.8,9.4 90.6,33.2';
+function gestShow(kind, progress){
+  const g=$('gest'); if(!kind){ g.className=''; return; }
+  const play = kind==='arriba';
+  const pts = play ? TRI : OCT, col = play ? '#34c759' : '#ff3b30';
+  $('gLine').setAttribute('points', pts); $('gLine').setAttribute('stroke', col);
+  $('gFill').setAttribute('points', pts); $('gFill').setAttribute('fill', col);
+  $('fillRect').setAttribute('y', String(100 - Math.round(progress*100)));
+  g.className = 'on';
+}
+function gestFired(kind){
+  gestShow(kind, 1);
+  const g=$('gest'); g.className = 'on fired';
+  setTimeout(()=>{ if(g.className.includes('fired')) g.className=''; }, 720);
+}
+
+const ac = new (window.AudioContext||window.webkitAudioContext)();
+const beep = (f=880, ms=110, d=0) => { const o=ac.createOscillator(), g=ac.createGain();
+  o.connect(g); g.connect(ac.destination); o.frequency.value=f; const t=ac.currentTime+d/1000;
+  g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(.3,t+.01);
+  g.gain.exponentialRampToValueAtTime(.0001,t+ms/1000); o.start(t); o.stop(t+ms/1000+.02); };
+
+// --- PROTOTIPO: esta lógica es un calco reducido de core/. Cuando core/ pase de
+// .ts a .js con JSDoc, esto se borra y se importa de allá. Ver PLAN.md §core.
+const dist=(a,b,w,h)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
+function hipNorm(lm,w,h,side){ const H=side==='L'?P.hipL:P.hipR, K=side==='L'?P.kneeL:P.kneeR,
+  A=side==='L'?P.ankleL:P.ankleR;
+  const leg=dist(lm[H],lm[K],w,h)+dist(lm[K],lm[A],w,h);
+  return leg>0 ? ((lm[A].y-lm[H].y)*h)/leg : NaN; }
+class Calib { constructor(){ this.buf=[]; this.last=null; }
+  push(v,t){ if(Number.isFinite(v)){ this.buf.push([t,v]);
+      while(this.buf.length && t-this.buf[0][0]>30000) this.buf.shift(); }
+    if(this.buf.length>=30){ const a=this.buf.map(x=>x[1]).sort((x,y)=>x-y);
+      const q=p=>a[Math.min(a.length-1,Math.floor(p/100*a.length))];
+      const zero=q(85), one=q(5); if(Math.abs(zero-one)>=0.15) this.last={zero,one}; }
+    if(!this.last||!Number.isFinite(v)) return NaN;
+    const e=(v-this.last.zero)/(this.last.one-this.last.zero);
+    return e<0?0:e>1?1:e; } }
+class Reps { constructor(){ this.n=0; this.st='LISTO'; this.max=0; this.t0=0; }
+  step(e,t){ if(!Number.isFinite(e)) return null;
+    switch(this.st){
+      case 'LISTO': if(e>0.30){ this.st='BAJADA'; this.max=e; this.t0=t; } break;
+      case 'BAJADA': this.max=Math.max(this.max,e);
+        if(e>=0.62) this.st='FONDO'; else if(e<=0.22) this.st='LISTO'; break;
+      case 'FONDO': this.max=Math.max(this.max,e); if(e<0.50) this.st='SUBIDA'; break;
+      case 'SUBIDA': this.max=Math.max(this.max,e);
+        if(e<=0.22){ const d=t-this.t0; this.st='LISTO';
+          if(this.max>=0.55 && d>=800 && d<=15000){ this.n++; return 'rep'; } }
+        else if(e>=0.62) this.st='FONDO'; break; }
+    return null; } }
+// --- fin prototipo ---
+
+let lmRest=null, lmWork=null, active=null, stream=null, running=false;
+let estado='reposo', gateOpen=false, closedSince=NaN;
+let cal=new Calib(), reps=new Reps();
+let gSince={arriba:0,cruzado:0}, armed={arriba:true,cruzado:true};
+let fpsWin=[], msWin=[], lastT=0, lastCall=0, testUntil=0, testS=[];
+let extras='skel';
+let badSince = 0;
+
+const fits=(lm)=>NEED.every(i=>{const p=lm[i]; return (p.visibility??1)>0.5 && p.x>0.02&&p.x<0.98&&p.y>0.02&&p.y<0.98;});
+function gesture(lm,w,h){ const v=i=>(lm[i].visibility??1);
+  if(![P.shoulderL,P.shoulderR,P.wristL,P.wristR].every(i=>v(i)>0.5)) return null;
+  if(lm[P.wristL].y<lm[P.shoulderL].y && lm[P.wristR].y<lm[P.shoulderR].y) return 'arriba';
+  const sw=dist(lm[P.shoulderL],lm[P.shoulderR],w,h)||1;
+  if(dist(lm[P.wristL],lm[P.shoulderR],w,h)<0.7*sw && dist(lm[P.wristR],lm[P.shoulderL],w,h)<0.7*sw) return 'cruzado';
+  return null; }
+
+async function mk(fileset, model, delegate){
+  return PoseLandmarker.createFromOptions(fileset, {
+    baseOptions:{ modelAssetPath:`./models/pose_landmarker_${model}.task`, delegate },
+    runningMode:'VIDEO', numPoses:1 }); }
+
+async function start(){
+  const want = $('res').value==='720'?{width:1280,height:720}:{width:854,height:480};
+  stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', ...want,
+    frameRate:{ideal:30} }, audio:false });
+  $('cam').srcObject = stream; await $('cam').play();
+  $('ov').width = $('cam').videoWidth; $('ov').height = $('cam').videoHeight;
+  const fileset = await FilesetResolver.forVisionTasks('./vendor/wasm');
+  const d = $('delegate').value;
+  // Los dos modelos se crean juntos y se conservan vivos: reconstruir heavy al
+  // empezar la serie costaría ~2 s justo cuando ya estás en posición.
+  lmRest = await mk(fileset,'lite',d);
+  lmWork = await mk(fileset,$('model').value,d);
+  active = lmRest; running = true; loop();
+}
+
+function setEstado(e){
+  estado = e;
+  active = e==='serie' ? lmWork : lmRest;
+  $('frame').className = e==='serie' ? 'serie' : '';
+  $('count').className = e==='serie' ? 'serie' : '';
+  $('hint').style.display = e==='serie' ? 'none' : '';
+  $('hint').textContent = 'brazos arriba para partir';
+  $('gear').className = e==='serie' ? 'dim' : '';
+  $('bar').style.display = (e==='serie' && extras==='both') ? '' : 'none';
+  if(e==='serie'){ cal=new Calib(); reps=new Reps(); $('count').textContent='0'; }
+}
+
+function loop(){
+  if(!running) return;
+  // En reposo basta muestrear lento: el gesto se sostiene 1.5 s y así el
+  // teléfono no gasta durante los descansos, que son la mayor parte de la sesión.
+  const limit = estado==='serie' ? 0 : 5;
+  const now = performance.now();
+  if(limit && now-lastCall < 1000/limit){ requestAnimationFrame(loop); return; }
+  lastCall = now;
+
+  const t0 = performance.now();
+  const res = active.detectForVideo($('cam'), t0);
+  const t1 = performance.now();
+  msWin.push(t1-t0); if(msWin.length>30) msWin.shift();
+  if(lastT) { fpsWin.push(1000/(t0-lastT)); if(fpsWin.length>30) fpsWin.shift(); }
+  lastT = t0;
+
+  const lm = res.landmarks?.[0];
+  const ov = $('ov'), c = ov.getContext('2d');
+  c.clearRect(0,0,ov.width,ov.height);
+  if(lm && extras!=='none'){
+    c.lineWidth=3; c.strokeStyle = estado==='serie' ? 'rgba(52,199,89,.75)' : 'rgba(154,158,166,.5)';
+    for(const [a,b] of CONN){ c.beginPath();
+      c.moveTo(lm[a].x*ov.width, lm[a].y*ov.height);
+      c.lineTo(lm[b].x*ov.width, lm[b].y*ov.height); c.stroke(); }
+  }
+
+  let ok=false;
+  if(lm){
+    ok = fits(lm);
+    const raw = NEED.every(i=>(lm[i].visibility??1) >= (gateOpen?0.45:0.60));
+    gateOpen = raw;
+    if(!raw){ if(Number.isNaN(closedSince)) closedSince=t0; } else closedSince=NaN;
+
+    const g = gesture(lm, ov.width, ov.height);
+    let shown = false;
+    for(const k of ['arriba','cruzado']){
+      if(g===k){ gSince[k] ||= t0;
+        const prog = Math.min(1, (t0-gSince[k])/1500);
+        if(armed[k] && prog>=1){ armed[k]=false; fire(k, ok); }
+        else if(armed[k]){ gestShow(k, prog); shown = true; }
+      } else { gSince[k]=0; armed[k]=true; }
+    }
+    if(!shown && !$('gest').className.includes('fired')) gestShow(null, 0);
+
+    if(estado==='serie' && gateOpen){
+      const side = (lm[P.hipL].visibility??1) >= (lm[P.hipR].visibility??1) ? 'L':'R';
+      const e = cal.push(hipNorm(lm, ov.width, ov.height, side), t0);
+      if(extras==='both' && Number.isFinite(e)) $('bar').firstElementChild.style.width = (e*100)+'%';
+      if(reps.step(e, t0)==='rep'){
+        $('count').textContent = reps.n;
+        beep(1050, 90);
+        $('frame').classList.add('pulso'); $('count').classList.add('tick');
+        setTimeout(()=>{ $('frame').classList.remove('pulso'); $('count').classList.remove('tick'); }, 130);
+      }
+    }
+  }
+
+  if (estado==='serie' && (!lm || !ok)) { if (!badSince) badSince = t0; } else badSince = 0;
+  const alerta = badSince > 0 && t0 - badSince > 1500;
+  $('warn').style.display = alerta ? '' : 'none';
+  $('count').classList.toggle('dim', alerta);
+  $('frame').classList.toggle('alerta', alerta);
+
+  const fps = fpsWin.reduce((a,b)=>a+b,0)/(fpsWin.length||1);
+  $('stats').textContent = `estado ${estado}   ${fps.toFixed(1)} fps   ${(msWin.reduce((a,b)=>a+b,0)/(msWin.length||1)).toFixed(0)} ms   `
+    + `gate ${gateOpen?'abierto':'cerrado'}   reps ${reps.n}`;
+  if(testUntil){ testS.push(fps);
+    if(t0>testUntil){ const s=[...testS].sort((a,b)=>a-b);
+      const first=testS.slice(0,60).reduce((a,b)=>a+b,0)/60, last=testS.slice(-60).reduce((a,b)=>a+b,0)/60;
+      $('stats').textContent += `\n60s [${$('model').value}/${$('delegate').value}/${$('res').value}p]: `
+        + `media ${(testS.reduce((a,b)=>a+b,0)/testS.length).toFixed(1)}  peor10% ${s[Math.floor(s.length*.1)].toFixed(1)}  `
+        + `${first.toFixed(1)} -> ${last.toFixed(1)} (caída ${(100*(1-last/first)).toFixed(0)}%)`;
+      testUntil=0; testS=[]; } }
+  requestAnimationFrame(loop);
+}
+
+function fire(g, ok){
+  gestFired(g);
+  if(g==='arriba'){
+    setEstado('serie'); beep(880,120);
+    if(!ok){ beep(300,160,220); beep(300,160,440); }
+  } else { setEstado('reposo'); beep(660,100); beep(440,140,130); }
+}
+
+$('gear').onclick = () => $('panel').classList.add('on');
+
+// Salida de emergencia: mantener presionado en cualquier parte. Invisible,
+// imposible de disparar sin querer, y siempre disponible aunque el gesto de
+// cierre no se detecte (que es justo lo que pasa si te acercas a la cámara).
+let holdT = null;
+const cancelHold = () => { clearTimeout(holdT); holdT = null; };
+document.body.addEventListener('pointerdown', () => {
+  holdT = setTimeout(() => { setEstado('reposo'); beep(520,90); beep(400,120,110);
+    $('panel').classList.add('on'); }, 1200);
+});
+for (const ev of ['pointerup','pointercancel','pointerleave']) document.body.addEventListener(ev, cancelHold);
+
+function stopCam(){
+  running = false;
+  stream?.getTracks().forEach(t => t.stop());
+  setEstado('reposo');
+  $('stats').textContent = 'cámara detenida';
+  $('start').textContent = 'Arrancar cámara';
+}
+$('panel').onclick = (e) => { if(e.target.id==='panel') $('panel').classList.remove('on'); };
+$('extras').onchange = () => { extras = $('extras').value;
+  $('bar').style.display = (estado==='serie' && extras==='both') ? '' : 'none'; };
+$('start').onclick = async () => {
+  try { await ac.resume(); $('start').textContent='cargando…'; await start();
+    $('panel').classList.remove('on'); setEstado('reposo'); $('start').textContent='Reiniciar cámara';
+  } catch(e){ $('stats').textContent = 'ERROR ' + e.message; } };
+$('stop').onclick = () => stopCam();
+$('test').onclick = () => { if(running){ testUntil=performance.now()+60000; testS=[];
+  $('panel').classList.remove('on'); } };
+</script>
+</body>
+</html>
