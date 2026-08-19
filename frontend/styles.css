@@ -407,3 +407,80 @@ select {
   justify-content: space-between;
   font-size: 0.9rem;
 }
+
+/* --- pantalla de módulos --- */
+.tiles { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.tile {
+  display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto auto;
+  align-items: center; gap: 2px 14px; text-align: left;
+  background: var(--panel); border: 1px solid #2c2f36; border-radius: 14px;
+  padding: 18px 16px; margin-top: 0; color: var(--text);
+}
+.tile-ico, .tile-ico-img { grid-row: 1 / 3; font-size: 44px; line-height: 1;
+  width: 56px; height: 56px; display: block; object-fit: contain; text-align: center; }
+.tile-name { font-size: 1.15rem; font-weight: 600; align-self: end; }
+.tile-sub { font-size: 0.85rem; color: var(--muted); font-weight: 400; align-self: start; }
+.tile.disabled { opacity: 0.45; }
+
+/* --- módulo reps: pantalla completa, la cámara manda --- */
+#screen-reps { padding: 0; max-width: none; gap: 0; position: relative;
+  height: 100vh; overflow: hidden; background: #000; }
+#screen-reps.active { display: block; }
+#r-cam, #r-ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+#r-cam { object-fit: cover; transform: scaleX(-1); }
+#r-ov { transform: scaleX(-1); }
+
+/* Un solo canal de estado: gris en reposo, verde en serie, rojo sólo si hay
+   problema. El rojo nunca significa "entrenando". */
+#r-frame { position: absolute; inset: 8px; border: 4px solid #3a3d44;
+  border-radius: 16px; pointer-events: none; transition: border-color .2s ease; }
+#r-frame.serie { border-color: var(--green); }
+#r-frame.alerta { border-color: var(--red); animation: blink .5s step-start infinite; }
+#r-frame.pulso { border-color: var(--text); border-width: 8px; }
+
+/* Enorme a propósito: el teléfono está a 3 m y a esa distancia sólo se leen
+   números muy grandes, colores y movimiento. */
+#r-count { position: absolute; top: calc(env(safe-area-inset-top) + 6px); left: 0; right: 0;
+  text-align: center; font-size: 26vh; line-height: .95; font-variant-numeric: tabular-nums;
+  font-weight: 500; color: var(--muted); text-shadow: 0 2px 24px rgba(0,0,0,.75);
+  transition: color .2s, transform .12s; pointer-events: none; }
+#r-count.serie { color: var(--text); }
+#r-count.tick { transform: scale(1.06); }
+#r-count.dim { opacity: .35; }
+
+#r-hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px);
+  left: 0; right: 0; text-align: center; color: var(--muted); font-size: 14px; }
+#r-bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px);
+  left: 18%; right: 18%; height: 6px; background: #2c2f3688; border-radius: 3px;
+  overflow: hidden; display: none; }
+#r-bar i { display: block; height: 100%; width: 0; background: var(--green); }
+
+/* Dos señales para el gesto: que está siendo visto (la forma se rellena) y que
+   se disparó (destello). Sin la primera no sabes si sostener más. */
+#r-gest { position: absolute; top: 50%; left: 0; right: 0; height: 26vh;
+  transform: translateY(-50%); display: none; pointer-events: none; }
+#r-gest svg { height: 100%; display: block; margin: 0 auto;
+  filter: drop-shadow(0 2px 20px rgba(0,0,0,.8)); }
+#r-gest.on { display: block; }
+#r-gest.fired { animation: r-fired .7s ease-out forwards; }
+@keyframes r-fired { 0% { transform: translateY(-50%) scale(1); opacity: 1; }
+  25% { transform: translateY(-50%) scale(1.18); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1.05); opacity: 0; } }
+
+/* Una forma, no una frase: "te falta cuerpo" no se lee a 3 m, una flecha sí. */
+#r-warn { position: absolute; top: 44%; left: 10%; right: 10%; background: var(--red);
+  border-radius: 14px; padding: 18px 10px; text-align: center; display: none;
+  animation: blink .5s step-start infinite; }
+#r-warn .ico { font-size: 15vh; line-height: 1; color: #501313; }
+#r-warn .txt { font-size: 5vh; color: #501313; margin-top: 6px; font-weight: 600; }
+
+#r-gear { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: 12px;
+  width: 46px; height: 46px; border-radius: 23px; background: #0e0f1288;
+  border: 1px solid #ffffff22; color: var(--muted); font-size: 24px;
+  display: flex; align-items: center; justify-content: center; }
+#r-gear.dim { opacity: .25; }
+
+#r-panel { position: absolute; inset: 0; background: #0e0f12f2; display: none;
+  flex-direction: column; gap: 8px; overflow: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+#r-panel.on { display: flex; }

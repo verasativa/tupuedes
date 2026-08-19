@@ -40,6 +40,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Cámara para el módulo reps. getUserMedia dentro del WebView necesita
+         el permiso de Android concedido; Capacitor se encarga del diálogo. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Mantener la pantalla encendida durante el entrenamiento (keep-awake). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

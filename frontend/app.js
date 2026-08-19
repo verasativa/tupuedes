@@ -181,9 +181,14 @@ function bootstrap() {
   if (savedName) {
     state.name = savedName;
     state.profile = Profile.load();
-    showScreen("screen-config");
   }
+  // Ya no se salta a la configuración: con más de un módulo, el arranque
+  // aterriza en la pantalla de módulos y cada uno decide su propia entrada.
 }
+
+document.getElementById("tile-cardio").addEventListener("click", () => {
+  showScreen(state.name ? "screen-config" : "screen-profile");
+});
 
 /* ------------------------------------------------------------------ *
  * Pantalla 2: configuración

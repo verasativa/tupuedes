@@ -1,6 +1,6 @@
 {
   "appId": "org.chiloe.cardio",
-  "appName": "BPM Dash",
+  "appName": "Tú puedes",
   "webDir": "frontend",
   "plugins": {
     "BluetoothLe": {
