@@ -1,4 +1,4 @@
-package org.chiloe.cardio;
+package com.verasativa.tupuedes;
 
 import com.getcapacitor.BridgeActivity;
 

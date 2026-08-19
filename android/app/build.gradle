@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "org.chiloe.cardio"
+    namespace = "com.verasativa.tupuedes"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "org.chiloe.cardio"
+        applicationId "com.verasativa.tupuedes"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

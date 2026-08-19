@@ -190,6 +190,13 @@ document.getElementById("tile-cardio").addEventListener("click", () => {
   showScreen(state.name ? "screen-config" : "screen-profile");
 });
 
+// Los datos de perfil dejaron de ser exclusivos de cardio: el peso y la edad
+// sirven a cualquier módulo, así que se editan desde los ajustes generales.
+document.getElementById("tile-settings").addEventListener("click", () => {
+  fillProfileForm(state.profile);
+  showScreen("screen-profile");
+});
+
 /* ------------------------------------------------------------------ *
  * Pantalla 2: configuración
  *

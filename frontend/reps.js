@@ -1,28 +1,35 @@
 /**
  * Módulo reps: conteo por cámara.
  *
- * Dos niveles de modelo a propósito: en reposo corre `lite` a 5 fps, que basta
- * para detectar un gesto sostenido 1.5 s y casi no gasta; dentro de la serie
- * corre el modelo elegido a máxima velocidad. Como una repetición dura 2-3 s,
- * 10 fps sobran para contar — medido diezmando video real de 30 fps.
+ * Toda la lógica de señales, calibración y conteo vive en core/, que es
+ * exactamente el mismo código que corre en el laboratorio sobre video grabado.
+ * Se copia acá con `npm run core`, igual que vendor/. Este archivo es sólo la
+ * UI y el manejo de cámara.
  *
- * Los dos landmarkers se crean juntos y se conservan vivos: reconstruir `heavy`
- * al empezar la serie costaría ~2 s justo cuando ya estás en posición.
- *
- * PENDIENTE: la lógica de señales, calibración y máquina de estados es todavía
- * un calco reducido de tupuedes-app/core/. Cuando core/ pase de .ts a .js con
- * JSDoc se importa de allá y esto se borra.
+ * Dos niveles de modelo: en reposo `lite` a 5 fps, que basta para un gesto
+ * sostenido 1.5 s y casi no gasta; dentro de la serie el modelo elegido a
+ * máxima velocidad. Una repetición dura 2-3 s, así que 10 fps sobran para
+ * contar — medido diezmando video real de 30 fps.
  */
 import { FilesetResolver, PoseLandmarker } from './vendor/mp/vision_bundle.mjs';
+import { fromMediaPipe, P } from './core/signals.js';
+import { SignalStream } from './core/stream.js';
+import { Machine } from './core/machine.js';
+import { configFor } from './core/exercises.js';
 
 const $ = (id) => document.getElementById(id);
-const P = { shoulderL:11, shoulderR:12, wristL:15, wristR:16, hipL:23, hipR:24,
-            kneeL:25, kneeR:26, ankleL:27, ankleR:28 };
-const NEED = [11,12,23,24,25,26,27,28];
+const NEED = [11, 12, 23, 24, 25, 26, 27, 28];
 const CONN = [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],
               [23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
 const TRI = '26,14 86,50 26,86';
 const OCT = '90.6,66.8 66.8,90.6 33.2,90.6 9.4,66.8 9.4,33.2 33.2,9.4 66.8,9.4 90.6,33.2';
+// Los nombres de fase de la máquina son genéricos; cada ejercicio los muestra
+// con el nombre que tienen ahí. En hip thrust el "fondo" es el bloqueo, arriba.
+const FASE = {
+  squat: { BAJADA: 'bajando', FONDO: 'fondo', SUBIDA: 'subiendo' },
+  hipthrust: { BAJADA: 'subiendo', FONDO: 'bloqueo', SUBIDA: 'bajando' },
+  plank: {},
+};
 
 let ac = null;
 function beep(f = 880, ms = 110, d = 0) {
@@ -35,74 +42,27 @@ function beep(f = 880, ms = 110, d = 0) {
   o.start(t); o.stop(t + ms / 1000 + 0.02);
 }
 
-const dist = (a, b, w, h) => Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+const px = (a, b, w, h) => Math.hypot((a[0] - b[0]) * w, (a[1] - b[1]) * h);
 
-function hipNorm(lm, w, h, side) {
-  const H = side === 'L' ? P.hipL : P.hipR, K = side === 'L' ? P.kneeL : P.kneeR,
-        A = side === 'L' ? P.ankleL : P.ankleR;
-  const leg = dist(lm[H], lm[K], w, h) + dist(lm[K], lm[A], w, h);
-  return leg > 0 ? ((lm[A].y - lm[H].y) * h) / leg : NaN;
-}
-
-/** Calibración por ventana móvil: el "reposo" es la postura a la que vuelves
- *  entre repeticiones, no la de estar de pie entre series. */
-class Calib {
-  constructor() { this.buf = []; this.last = null; }
-  push(v, t) {
-    if (Number.isFinite(v)) {
-      this.buf.push([t, v]);
-      while (this.buf.length && t - this.buf[0][0] > 30000) this.buf.shift();
-    }
-    if (this.buf.length >= 30) {
-      const a = this.buf.map((x) => x[1]).sort((x, y) => x - y);
-      const q = (p) => a[Math.min(a.length - 1, Math.floor(p / 100 * a.length))];
-      const zero = q(85), one = q(5);
-      if (Math.abs(zero - one) >= 0.15) this.last = { zero, one };
-    }
-    if (!this.last || !Number.isFinite(v)) return NaN;
-    const e = (v - this.last.zero) / (this.last.one - this.last.zero);
-    return e < 0 ? 0 : e > 1 ? 1 : e;
-  }
-}
-
-class Reps {
-  constructor() { this.n = 0; this.st = 'LISTO'; this.max = 0; this.t0 = 0; }
-  step(e, t) {
-    if (!Number.isFinite(e)) return null;
-    switch (this.st) {
-      case 'LISTO': if (e > 0.30) { this.st = 'BAJADA'; this.max = e; this.t0 = t; } break;
-      case 'BAJADA': this.max = Math.max(this.max, e);
-        if (e >= 0.62) this.st = 'FONDO'; else if (e <= 0.22) this.st = 'LISTO'; break;
-      case 'FONDO': this.max = Math.max(this.max, e); if (e < 0.50) this.st = 'SUBIDA'; break;
-      case 'SUBIDA': this.max = Math.max(this.max, e);
-        if (e <= 0.22) { const d = t - this.t0; this.st = 'LISTO';
-          if (this.max >= 0.55 && d >= 800 && d <= 15000) { this.n++; return 'rep'; } }
-        else if (e >= 0.62) this.st = 'FONDO'; break;
-    }
-    return null;
-  }
-}
-
-let lmRest = null, lmWork = null, active = null, stream = null, running = false;
-let estado = 'reposo', gateOpen = false, badSince = 0, extras = 'skel';
-let cal = new Calib(), reps = new Reps();
-let gSince = { arriba: 0, cruzado: 0 }, armed = { arriba: true, cruzado: true };
-let fpsWin = [], msWin = [], lastT = 0, lastCall = 0;
-
-const fits = (lm) => NEED.every((i) => {
-  const p = lm[i];
-  return (p.visibility ?? 1) > 0.5 && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98;
-});
-
+/** Gestos: se calculan sobre el mismo frame que consume el core. */
 function gesture(lm, w, h) {
-  const v = (i) => (lm[i].visibility ?? 1);
+  const v = (i) => lm[i][3];
   if (![P.shoulderL, P.shoulderR, P.wristL, P.wristR].every((i) => v(i) > 0.5)) return null;
-  if (lm[P.wristL].y < lm[P.shoulderL].y && lm[P.wristR].y < lm[P.shoulderR].y) return 'arriba';
-  const sw = dist(lm[P.shoulderL], lm[P.shoulderR], w, h) || 1;
-  if (dist(lm[P.wristL], lm[P.shoulderR], w, h) < 0.7 * sw &&
-      dist(lm[P.wristR], lm[P.shoulderL], w, h) < 0.7 * sw) return 'cruzado';
+  if (lm[P.wristL][1] < lm[P.shoulderL][1] && lm[P.wristR][1] < lm[P.shoulderR][1]) return 'arriba';
+  const sw = px(lm[P.shoulderL], lm[P.shoulderR], w, h) || 1;
+  if (px(lm[P.wristL], lm[P.shoulderR], w, h) < 0.7 * sw &&
+      px(lm[P.wristR], lm[P.shoulderL], w, h) < 0.7 * sw) return 'cruzado';
   return null;
 }
+
+const fits = (lm) => NEED.every((i) =>
+  lm[i][3] > 0.5 && lm[i][0] > 0.02 && lm[i][0] < 0.98 && lm[i][1] > 0.02 && lm[i][1] < 0.98);
+
+let lmRest = null, lmWork = null, active = null, stream = null, running = false;
+let estado = 'reposo', badSince = 0, extras = 'skel', frameNo = 0;
+let sig = null, machine = null;
+let gSince = { arriba: 0, cruzado: 0 }, armed = { arriba: true, cruzado: true };
+let fpsWin = [], msWin = [], lastT = 0, lastCall = 0;
 
 function gestShow(kind, progress) {
   const g = $('r-gest');
@@ -130,12 +90,17 @@ function setEstado(e) {
   $('r-hint').textContent = 'brazos arriba para partir';
   $('r-gear').className = e === 'serie' ? 'dim' : '';
   $('r-bar').style.display = (e === 'serie' && extras === 'both') ? '' : 'none';
-  if (e === 'serie') { cal = new Calib(); reps = new Reps(); $('r-count').textContent = '0'; }
+  if (e === 'serie') {
+    const ex = $('r-ex').value;
+    sig = new SignalStream(ex, $('r-ov').width, $('r-ov').height);
+    machine = new Machine(configFor(ex));
+    $('r-count').textContent = ex === 'plank' ? '0.0' : '0';
+  }
 }
 
-async function mk(fileset, model, delegate) {
+async function mk(fileset, model) {
   return PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate },
+    baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate: 'GPU' },
     runningMode: 'VIDEO', numPoses: 1,
   });
 }
@@ -148,8 +113,10 @@ async function start() {
   cam.srcObject = stream; await cam.play();
   $('r-ov').width = cam.videoWidth; $('r-ov').height = cam.videoHeight;
   const fileset = await FilesetResolver.forVisionTasks('./vendor/mp/wasm');
-  lmRest = await mk(fileset, 'lite', 'GPU');
-  lmWork = await mk(fileset, $('r-model').value, 'GPU');
+  // Los dos se crean juntos y se conservan vivos: reconstruir el pesado al
+  // empezar la serie costaría ~2 s justo cuando ya estás en posición.
+  lmRest = await mk(fileset, 'lite');
+  lmWork = await mk(fileset, $('r-model').value);
   running = true; setEstado('reposo'); loop();
 }
 
@@ -175,26 +142,24 @@ function loop() {
   if (lastT) { fpsWin.push(1000 / (t0 - lastT)); if (fpsWin.length > 30) fpsWin.shift(); }
   lastT = t0;
 
-  const lm = res.landmarks?.[0];
+  const frame = fromMediaPipe(res, frameNo++, t0);
   const ov = $('r-ov'), c = ov.getContext('2d');
   c.clearRect(0, 0, ov.width, ov.height);
-  if (lm && extras !== 'none') {
+  if (frame.ok && extras !== 'none') {
     c.lineWidth = 3;
     c.strokeStyle = estado === 'serie' ? 'rgba(52,199,89,.75)' : 'rgba(154,158,166,.5)';
     for (const [a, b] of CONN) {
       c.beginPath();
-      c.moveTo(lm[a].x * ov.width, lm[a].y * ov.height);
-      c.lineTo(lm[b].x * ov.width, lm[b].y * ov.height);
+      c.moveTo(frame.lm[a][0] * ov.width, frame.lm[a][1] * ov.height);
+      c.lineTo(frame.lm[b][0] * ov.width, frame.lm[b][1] * ov.height);
       c.stroke();
     }
   }
 
-  let ok = false;
-  if (lm) {
-    ok = fits(lm);
-    gateOpen = NEED.every((i) => (lm[i].visibility ?? 1) >= (gateOpen ? 0.45 : 0.60));
-
-    const g = gesture(lm, ov.width, ov.height);
+  let ok = false, tick = null;
+  if (frame.ok) {
+    ok = fits(frame.lm);
+    const g = gesture(frame.lm, ov.width, ov.height);
     let shown = false;
     for (const k of ['arriba', 'cruzado']) {
       if (g === k) {
@@ -206,30 +171,36 @@ function loop() {
     }
     if (!shown && !$('r-gest').className.includes('fired')) gestShow(null, 0);
 
-    if (estado === 'serie' && gateOpen) {
-      const side = (lm[P.hipL].visibility ?? 1) >= (lm[P.hipR].visibility ?? 1) ? 'L' : 'R';
-      const e = cal.push(hipNorm(lm, ov.width, ov.height, side), t0);
-      if (extras === 'both' && Number.isFinite(e)) $('r-bar').firstElementChild.style.width = (e * 100) + '%';
-      if (reps.step(e, t0) === 'rep') {
-        $('r-count').textContent = reps.n;
+    if (estado === 'serie' && sig && machine) {
+      tick = machine.step(sig.push(frame));
+      if (extras === 'both' && Number.isFinite(tick.effort)) {
+        $('r-bar').firstElementChild.style.width = (tick.effort * 100) + '%';
+      }
+      if ($('r-ex').value === 'plank') {
+        $('r-count').textContent = (tick.holdMs / 1000).toFixed(1);
+      } else if (tick.event === 'rep') {
+        $('r-count').textContent = tick.reps;
         beep(1050, 90);
         $('r-frame').classList.add('pulso'); $('r-count').classList.add('tick');
-        setTimeout(() => { $('r-frame').classList.remove('pulso'); $('r-count').classList.remove('tick'); }, 130);
+        setTimeout(() => {
+          $('r-frame').classList.remove('pulso'); $('r-count').classList.remove('tick');
+        }, 130);
       }
     }
   }
 
   // La alerta espera 1.5 s: acercarse un momento al teléfono no debe hacerla parpadear.
-  if (estado === 'serie' && (!lm || !ok)) { if (!badSince) badSince = t0; } else badSince = 0;
+  if (estado === 'serie' && (!frame.ok || !ok)) { if (!badSince) badSince = t0; } else badSince = 0;
   const alerta = badSince > 0 && t0 - badSince > 1500;
   $('r-warn').style.display = alerta ? '' : 'none';
   $('r-count').classList.toggle('dim', alerta);
   $('r-frame').classList.toggle('alerta', alerta);
 
   const fps = fpsWin.reduce((a, b) => a + b, 0) / (fpsWin.length || 1);
-  $('r-stats').textContent = `${estado} · ${fps.toFixed(1)} fps · `
-    + `${(msWin.reduce((a, b) => a + b, 0) / (msWin.length || 1)).toFixed(0)} ms · `
-    + `gate ${gateOpen ? 'abierto' : 'cerrado'} · reps ${reps.n}`;
+  const fase = tick ? (FASE[$('r-ex').value]?.[tick.state] ?? tick.state.toLowerCase()) : estado;
+  $('r-stats').textContent = `${fase} · ${fps.toFixed(1)} fps · `
+    + `${(msWin.reduce((a, b) => a + b, 0) / (msWin.length || 1)).toFixed(0)} ms`
+    + (tick ? ` · gate ${tick.gate ? 'abierto' : 'cerrado'} · reps ${tick.reps}` : '');
   requestAnimationFrame(loop);
 }
 
@@ -238,7 +209,10 @@ function fire(g, ok) {
   if (g === 'arriba') {
     setEstado('serie'); beep(880, 120);
     if (!ok) { beep(300, 160, 220); beep(300, 160, 440); }
-  } else { setEstado('reposo'); beep(660, 100); beep(440, 140, 130); }
+  } else {
+    if (machine) machine.finish(performance.now());
+    setEstado('reposo'); beep(660, 100); beep(440, 140, 130);
+  }
 }
 
 $('tile-reps').addEventListener('click', () => {
@@ -262,7 +236,10 @@ $('r-start').addEventListener('click', async () => {
     await start();
     $('r-panel').classList.remove('on');
     $('r-start').textContent = 'Reiniciar cámara';
-  } catch (err) { $('r-stats').textContent = 'ERROR ' + err.message; $('r-start').textContent = 'Arrancar cámara'; }
+  } catch (err) {
+    $('r-stats').textContent = 'ERROR ' + err.message;
+    $('r-start').textContent = 'Arrancar cámara';
+  }
 });
 $('r-stop').addEventListener('click', () => stopCam());
 $('r-back').addEventListener('click', () => { stopCam(); showScreen('screen-home'); });

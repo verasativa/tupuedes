@@ -6,9 +6,10 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "vendor": "mkdir -p frontend/vendor && cp node_modules/@capacitor/core/dist/capacitor.js frontend/vendor/capacitor.js && cp node_modules/@capacitor/synapse/dist/synapse.js frontend/vendor/synapse.js && cp node_modules/@capacitor-community/bluetooth-le/dist/plugin.js frontend/vendor/bluetooth-le.js && cp node_modules/@capacitor-community/keep-awake/dist/plugin.js frontend/vendor/keep-awake.js && cp node_modules/@capacitor/filesystem/dist/plugin.js frontend/vendor/filesystem.js && cp node_modules/@capacitor/share/dist/plugin.js frontend/vendor/share.js",
-    "sync": "npm run vendor && npx cap sync android",
+    "sync": "npm run vendor && npm run core && npx cap sync android",
     "android:build": "npm run sync && cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew assembleDebug",
-    "android:install": "npm run android:build && adb install -r android/app/build/outputs/apk/debug/app-debug.apk"
+    "android:install": "npm run android:build && adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
+    "core": "mkdir -p frontend/core && cp ../tupuedes-app/core/*.js frontend/core/"
   },
   "keywords": [],
   "author": "",
