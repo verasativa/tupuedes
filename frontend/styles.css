@@ -450,10 +450,16 @@ select {
 
 #r-hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px);
   left: 0; right: 0; text-align: center; color: var(--muted); font-size: 14px; }
-#r-bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px);
-  left: 18%; right: 18%; height: 6px; background: #2c2f3688; border-radius: 3px;
-  overflow: hidden; display: none; }
-#r-bar i { display: block; height: 100%; width: 0; background: var(--green); }
+/* La barra a 6 px era invisible a 3 m. Ahora es alta, ancha, y lleva la marca
+   del objetivo de profundidad: deja de ser telemetría y pasa a decirte si la
+   repetición va a contar. */
+#r-bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px);
+  left: 8%; right: 8%; height: 22px; background: #0e0f12cc; border-radius: 11px;
+  overflow: hidden; display: none; border: 1px solid #ffffff22; }
+#r-bar i { display: block; height: 100%; width: 0; background: var(--yellow);
+  border-radius: 11px 0 0 11px; transition: width .06s linear; }
+#r-bar #r-bar-target { position: absolute; top: -4px; bottom: -4px; width: 4px;
+  background: var(--text); border-radius: 2px; box-shadow: 0 0 6px #000; }
 
 /* Dos señales para el gesto: que está siendo visto (la forma se rellena) y que
    se disparó (destello). Sin la primera no sabes si sostener más. */

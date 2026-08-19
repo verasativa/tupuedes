@@ -34,6 +34,17 @@ const Rec = (() => {
     return true;
   }
 
+  /** El nivel de batería sale de navigator.getBattery(), que el WebView sí
+   *  expone: no hace falta plugin. Se guarda al abrir y cerrar cada serie, que
+   *  es lo que después permite proyectar si la sesión alcanza. */
+  async function battery() {
+    try {
+      if (!navigator.getBattery) return null;
+      const b = await navigator.getBattery();
+      return { level: Math.round(b.level * 100), charging: b.charging, t: Math.round(performance.now()) };
+    } catch (e) { return null; }
+  }
+
   const blobToBase64 = (blob) => new Promise((res, rej) => {
     const r = new FileReader();
     r.onloadend = () => res(String(r.result).split(',')[1]);
@@ -44,12 +55,13 @@ const Rec = (() => {
   return {
     get active() { return !!cur; }
     ,
-    startSession() {
+    async startSession() {
       session = {
         id: new Date().toISOString().replace(/[:.]/g, '-'),
         t0Mono: performance.now(),
         t0Wall: Date.now(),
         sets: [],
+        battery: await battery(),
       };
       return session.id;
     },
@@ -61,6 +73,7 @@ const Rec = (() => {
       cur = {
         n: session.sets.length + 1, exercise,
         tStart: performance.now(), landmarks: [], hr: [], events: [],
+        batteryStart: await battery(),
       };
 
       // Se graba un canvas, no el track directo.
@@ -112,6 +125,7 @@ const Rec = (() => {
       if (!cur) return null;
       const set = cur; cur = null;
       set.tEnd = performance.now();
+      set.batteryEnd = await battery();
       unsubHr?.(); unsubHr = null;
 
       let blob = null;
@@ -144,6 +158,7 @@ const Rec = (() => {
         await write(`${base}.json`, JSON.stringify({
           exercise: set.exercise, n: set.n, tStart: set.tStart, tEnd: set.tEnd,
           video: set.video, resolutionWarning: set.resolutionWarning,
+          battery: { start: set.batteryStart, end: set.batteryEnd },
           hr: set.hr, events: set.events, videoBytes: out.videoBytes,
         }, null, 2), 'utf8');
         if (blob && blob.size) {
@@ -162,6 +177,7 @@ const Rec = (() => {
     async endSession() {
       if (cur) await this.stopSet();
       if (!session) return null;
+      session.batteryEnd = await battery();
       try {
         await write(`tupuedes/${session.id}/sesion.json`, JSON.stringify(session, null, 2), 'utf8');
       } catch (e) { console.warn(e); }

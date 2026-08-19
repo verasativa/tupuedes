@@ -11,7 +11,7 @@
  */
 
 export const P = {
-  nose: 0, shoulderL: 11, shoulderR: 12, elbowL: 13, elbowR: 14,
+  nose: 0, eyeL: 2, eyeR: 5, shoulderL: 11, shoulderR: 12, elbowL: 13, elbowR: 14,
   wristL: 15, wristR: 16, hipL: 23, hipR: 24, kneeL: 25, kneeR: 26,
   ankleL: 27, ankleR: 28, heelL: 29, heelR: 30, footL: 31, footR: 32,
 };

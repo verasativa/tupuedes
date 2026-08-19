@@ -15,7 +15,7 @@ import { FilesetResolver, PoseLandmarker } from './vendor/mp/vision_bundle.mjs';
 import { fromMediaPipe, P } from './core/signals.js';
 import { SignalStream } from './core/stream.js';
 import { Machine } from './core/machine.js';
-import { configFor } from './core/exercises.js';
+import { configFor, DEPTH } from './core/exercises.js';
 import { GestureWatcher, fitsInFrame } from './core/gestures.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +46,7 @@ function beep(f = 880, ms = 110, d = 0) {
 
 let lmRest = null, lmWork = null, active = null, stream = null, running = false;
 let estado = 'reposo', badSince = 0, extras = 'skel', frameNo = 0;
-let sig = null, machine = null;
+let sig = null, machine = null, cfg = null;
 let watcher = new GestureWatcher(1500);
 let fpsWin = [], msWin = [], lastT = 0, lastCall = 0;
 
@@ -67,6 +67,20 @@ function gestFired(kind) {
   setTimeout(() => { if (g.className.includes('fired')) g.className = ''; }, 720);
 }
 
+/** Config y stream se crean al arrancar la cámara, no al empezar la serie: así
+ *  el calibrador ve tu postura de pie durante el descanso y la referencia ya
+ *  existe cuando haces el gesto. Sin esto, los primeros segundos de cada serie
+ *  eran ciegos y la primera repetición se perdía — pasó en dos de las tres
+ *  series de prueba. */
+function nuevaConfig() {
+  const ex = $('r-ex').value;
+  cfg = configFor(ex, { depth: DEPTH[$('r-depth').value] ?? DEPTH.normal });
+  sig = new SignalStream(ex, $('r-ov').width || 720, $('r-ov').height || 1280);
+  machine = null;
+  const marca = $('r-bar-target');
+  if (marca) marca.style.left = `${(cfg.enter ?? 0.62) * 100}%`;
+}
+
 function setEstado(e) {
   estado = e;
   active = e === 'serie' ? lmWork : lmRest;
@@ -75,12 +89,13 @@ function setEstado(e) {
   $('r-hint').style.display = e === 'serie' ? 'none' : '';
   $('r-hint').textContent = 'brazos arriba para partir';
   $('r-gear').className = e === 'serie' ? 'dim' : '';
-  $('r-bar').style.display = (e === 'serie' && extras === 'both') ? '' : 'none';
+  $('r-bar').style.display = e === 'serie' ? '' : 'none';
   if (e === 'serie') {
+    if (!cfg) nuevaConfig();
+    machine = new Machine(cfg);   // conserva el calibrador ya precalentado
     const ex = $('r-ex').value;
-    sig = new SignalStream(ex, $('r-ov').width, $('r-ov').height);
-    machine = new Machine(configFor(ex));
-    $('r-count').textContent = ex === 'plank' ? '0.0' : '0';
+    $('r-count').textContent = (ex === 'plank' || ex === 'carry') ? '0.0' : '0';
+    $('r-bar').firstElementChild.style.width = '0%';
   }
 }
 
@@ -150,11 +165,21 @@ function loop() {
     else if (g.kind) gestShow(g.kind, g.progress);
     else if (!$('r-gest').className.includes('fired')) gestShow(null, 0);
 
+    if (estado !== 'serie' && sig && cfg?.calibrator) {
+      const s0 = sig.push(frame);
+      const raw = cfg.signal ? cfg.signal(s0) : NaN;
+      if (Number.isFinite(raw)) cfg.calibrator.push(raw, t0);
+    }
+
     if (estado === 'serie' && sig && machine) {
       Rec.frame(frame);
       tick = machine.step(sig.push(frame));
-      if (extras === 'both' && Number.isFinite(tick.effort)) {
-        $('r-bar').firstElementChild.style.width = (tick.effort * 100) + '%';
+      if (Number.isFinite(tick.effort)) {
+        const b = $('r-bar').firstElementChild;
+        b.style.width = (tick.effort * 100) + '%';
+        // Verde recién al alcanzar el objetivo: la barra deja de ser telemetría
+        // y pasa a decirte si la repetición va a contar.
+        b.style.background = tick.effort >= (cfg.enter ?? 0.62) ? 'var(--green)' : 'var(--yellow)';
       }
       const ex = $('r-ex').value;
       if (ex === 'plank' || ex === 'carry') {
@@ -218,10 +243,8 @@ $('r-gear').addEventListener('click', () => $('r-panel').classList.add('on'));
 $('r-panel').addEventListener('click', (e) => {
   if (e.target.id === 'r-panel') $('r-panel').classList.remove('on');
 });
-$('r-extras').addEventListener('change', () => {
-  extras = $('r-extras').value;
-  $('r-bar').style.display = (estado === 'serie' && extras === 'both') ? '' : 'none';
-});
+$('r-extras').addEventListener('change', () => { extras = $('r-extras').value; });
+for (const id of ['r-ex', 'r-depth']) $(id).addEventListener('change', () => nuevaConfig());
 $('r-start').addEventListener('click', async () => {
   try {
     ac ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -229,6 +252,7 @@ $('r-start').addEventListener('click', async () => {
     $('r-start').textContent = 'cargando…';
     if (stream) stopCam();
     await start();
+    nuevaConfig();
     Rec.startSession();
     // Si la banda ya está emparejada se engancha sola y el pulso queda grabado
     // junto al video. Si no hay sensor, la sesión sigue igual.

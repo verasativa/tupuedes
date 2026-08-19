@@ -7,7 +7,11 @@ import { StepCounter } from './steps.js';
 
 const GATE = { visMin: 0.60, visDrop: 0.45, graceMs: 600 };
 
-export function configFor(exercise) {
+/** Objetivo de profundidad de la sentadilla, en fracción de largo de pierna
+ *  por debajo de la altura de cadera en reposo. */
+export const DEPTH = { suave: 0.22, normal: 0.30, profunda: 0.38 };
+
+export function configFor(exercise, opts = {}) {
   if (exercise === 'plank') {
     return {
       kind: 'hold', ...GATE, visMin: 0.5, visDrop: 0.35,
@@ -30,7 +34,9 @@ export function configFor(exercise) {
     };
   }
   if (exercise === 'hipthrust') {
-    const cal = new Calibrator({ invert: true, minRange: 25 });
+    // El reposo del hip thrust es abajo y el extremo es el bloqueo: percentil
+    // bajo como reposo, y el objetivo son 55 grados más de extensión.
+    const cal = new Calibrator({ mode: 'offset', pZero: 15, offset: 55, minSamples: 10 });
     return {
       kind: 'reps', ...GATE,
       signal: (s) => s.hip,
@@ -40,7 +46,11 @@ export function configFor(exercise) {
       calibrator: cal,
     };
   }
-  const cal = new Calibrator({ minRange: 0.15 });
+  const depth = opts.depth ?? DEPTH.normal;
+    // 10 muestras (1 s) bastan para conocer una postura de reposo estable, y la
+  // app además la precalienta durante el descanso, así que al empezar la serie
+  // la referencia ya existe.
+  const cal = new Calibrator({ mode: 'offset', pZero: 85, offset: -depth, minSamples: 10 });
   return {
     kind: 'reps', ...GATE,
     signal: (s) => s.hipNorm,
