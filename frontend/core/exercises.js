@@ -3,6 +3,7 @@
  * laboratorio y para la app.
  */
 import { Calibrator } from './calib.js';
+import { StepCounter } from './steps.js';
 
 const GATE = { visMin: 0.60, visDrop: 0.45, graceMs: 600 };
 
@@ -13,6 +14,19 @@ export function configFor(exercise) {
       onMs: 800, offMs: 800, minHoldMs: 5000,
       // bodyIncl distingue plancha de estar de pie: de pie ~0, plancha ~90.
       predicate: (s) => s.bodyIncl > 55 && s.bodyLine > 150,
+    };
+  }
+  if (exercise === 'carry') {
+    // El carry no se cuenta, se cronometra: lo que importa es tiempo bajo carga
+    // y cuánto te vas de lado. Requiere caminar dentro del cuadro, así que hay
+    // que grabarlo de lejos y de frente.
+    const stepper = new StepCounter();
+    return {
+      kind: 'hold', ...GATE, visMin: 0.5, visDrop: 0.35,
+      onMs: 1200, offMs: 1200, minHoldMs: 4000,
+      predicate: (s) => s.bodyIncl < 35 && Number.isFinite(s.lean),
+      observe: (s) => stepper.step(s.feetDy),
+      stepper,
     };
   }
   if (exercise === 'hipthrust') {

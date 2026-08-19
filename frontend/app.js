@@ -192,6 +192,29 @@ document.getElementById("tile-cardio").addEventListener("click", () => {
 
 // Los datos de perfil dejaron de ser exclusivos de cardio: el peso y la edad
 // sirven a cualquier módulo, así que se editan desde los ajustes generales.
+/**
+ * La banda queda conectada entre módulos, así que hay que poder verla y
+ * soltarla desde algún lado. Éste es ese lado.
+ */
+function refreshHrStatus() {
+  const el = document.getElementById("hr-status");
+  if (!window.HR || !HR.connected) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `Sensor conectado${HR.bpm != null ? ` · ${HR.bpm} bpm` : ""} — ` +
+    `<button class="link-btn" id="btn-hr-off" style="display:inline;padding:0">soltar</button>`;
+  document.getElementById("btn-hr-off").addEventListener("click", async () => {
+    await HR.disconnect();
+    refreshHrStatus();
+  });
+}
+setInterval(() => {
+  if (document.getElementById("screen-home").classList.contains("active")) refreshHrStatus();
+}, 2000);
+
+for (const b of document.querySelectorAll(".btn-home")) {
+  b.addEventListener("click", () => showScreen("screen-home"));
+}
+
 document.getElementById("tile-settings").addEventListener("click", () => {
   fillProfileForm(state.profile);
   showScreen("screen-profile");
@@ -1150,7 +1173,8 @@ function finishTraining() {
   clearInterval(state.tickIntervalId);
   clearInterval(state.flushIntervalId);
   Platform.allowSleep();
-  Platform.disconnectHeartRate();
+  // El sensor NO se desconecta al terminar: puedes pasarte a reps sin volver a
+  // emparejar la banda. Se suelta desde la pantalla de módulos.
   flushReadings();
 
   if (state.sessionId) {

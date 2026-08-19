@@ -16,6 +16,7 @@ import { fromMediaPipe, P } from './core/signals.js';
 import { SignalStream } from './core/stream.js';
 import { Machine } from './core/machine.js';
 import { configFor } from './core/exercises.js';
+import { GestureWatcher, fitsInFrame } from './core/gestures.js';
 
 const $ = (id) => document.getElementById(id);
 const NEED = [11, 12, 23, 24, 25, 26, 27, 28];
@@ -42,26 +43,11 @@ function beep(f = 880, ms = 110, d = 0) {
   o.start(t); o.stop(t + ms / 1000 + 0.02);
 }
 
-const px = (a, b, w, h) => Math.hypot((a[0] - b[0]) * w, (a[1] - b[1]) * h);
-
-/** Gestos: se calculan sobre el mismo frame que consume el core. */
-function gesture(lm, w, h) {
-  const v = (i) => lm[i][3];
-  if (![P.shoulderL, P.shoulderR, P.wristL, P.wristR].every((i) => v(i) > 0.5)) return null;
-  if (lm[P.wristL][1] < lm[P.shoulderL][1] && lm[P.wristR][1] < lm[P.shoulderR][1]) return 'arriba';
-  const sw = px(lm[P.shoulderL], lm[P.shoulderR], w, h) || 1;
-  if (px(lm[P.wristL], lm[P.shoulderR], w, h) < 0.7 * sw &&
-      px(lm[P.wristR], lm[P.shoulderL], w, h) < 0.7 * sw) return 'cruzado';
-  return null;
-}
-
-const fits = (lm) => NEED.every((i) =>
-  lm[i][3] > 0.5 && lm[i][0] > 0.02 && lm[i][0] < 0.98 && lm[i][1] > 0.02 && lm[i][1] < 0.98);
 
 let lmRest = null, lmWork = null, active = null, stream = null, running = false;
 let estado = 'reposo', badSince = 0, extras = 'skel', frameNo = 0;
 let sig = null, machine = null;
-let gSince = { arriba: 0, cruzado: 0 }, armed = { arriba: true, cruzado: true };
+let watcher = new GestureWatcher(1500);
 let fpsWin = [], msWin = [], lastT = 0, lastCall = 0;
 
 function gestShow(kind, progress) {
@@ -158,28 +144,24 @@ function loop() {
 
   let ok = false, tick = null;
   if (frame.ok) {
-    ok = fits(frame.lm);
-    const g = gesture(frame.lm, ov.width, ov.height);
-    let shown = false;
-    for (const k of ['arriba', 'cruzado']) {
-      if (g === k) {
-        gSince[k] ||= t0;
-        const prog = Math.min(1, (t0 - gSince[k]) / 1500);
-        if (armed[k] && prog >= 1) { armed[k] = false; fire(k, ok); }
-        else if (armed[k]) { gestShow(k, prog); shown = true; }
-      } else { gSince[k] = 0; armed[k] = true; }
-    }
-    if (!shown && !$('r-gest').className.includes('fired')) gestShow(null, 0);
+    ok = fitsInFrame(frame.lm);
+    const g = watcher.step(frame.lm, ov.width, ov.height, t0);
+    if (g.fired) fire(g.fired, ok);
+    else if (g.kind) gestShow(g.kind, g.progress);
+    else if (!$('r-gest').className.includes('fired')) gestShow(null, 0);
 
     if (estado === 'serie' && sig && machine) {
+      Rec.frame(frame);
       tick = machine.step(sig.push(frame));
       if (extras === 'both' && Number.isFinite(tick.effort)) {
         $('r-bar').firstElementChild.style.width = (tick.effort * 100) + '%';
       }
-      if ($('r-ex').value === 'plank') {
+      const ex = $('r-ex').value;
+      if (ex === 'plank' || ex === 'carry') {
         $('r-count').textContent = (tick.holdMs / 1000).toFixed(1);
       } else if (tick.event === 'rep') {
         $('r-count').textContent = tick.reps;
+        Rec.event('rep', { n: tick.reps });
         beep(1050, 90);
         $('r-frame').classList.add('pulso'); $('r-count').classList.add('tick');
         setTimeout(() => {
@@ -200,18 +182,31 @@ function loop() {
   const fase = tick ? (FASE[$('r-ex').value]?.[tick.state] ?? tick.state.toLowerCase()) : estado;
   $('r-stats').textContent = `${fase} · ${fps.toFixed(1)} fps · `
     + `${(msWin.reduce((a, b) => a + b, 0) / (msWin.length || 1)).toFixed(0)} ms`
-    + (tick ? ` · gate ${tick.gate ? 'abierto' : 'cerrado'} · reps ${tick.reps}` : '');
+    + (tick ? ` · gate ${tick.gate ? 'abierto' : 'cerrado'}` : '')
+    + (machine?.cfg?.stepper ? ` · ${machine.cfg.stepper.count} pasos` : '')
+    + (tick && machine?.cfg?.kind === 'reps' ? ` · reps ${tick.reps}` : '');
   requestAnimationFrame(loop);
 }
 
-function fire(g, ok) {
+async function fire(g, ok) {
   gestFired(g);
   if (g === 'arriba') {
     setEstado('serie'); beep(880, 120);
     if (!ok) { beep(300, 160, 220); beep(300, 160, 440); }
+    Rec.startSet(stream, $('r-ex').value, 10);
+    Rec.event('serie:inicio', { encuadre: ok });
   } else {
     if (machine) machine.finish(performance.now());
+    Rec.event('serie:fin', { reps: machine?.reps.length ?? 0 });
+    const out = await Rec.stopSet();
     setEstado('reposo'); beep(660, 100); beep(440, 140, 130);
+    if (out) {
+      const mb = (out.videoBytes / 1048576).toFixed(1);
+      $('r-hint').textContent = out.saved
+        ? `serie ${out.n} guardada · ${mb} MB · ${out.frames} frames`
+        : `serie ${out.n} SIN guardar: ${out.error || 'sin filesystem'}`;
+      setTimeout(() => { $('r-hint').textContent = 'brazos arriba para partir'; }, 6000);
+    }
   }
 }
 
@@ -234,6 +229,10 @@ $('r-start').addEventListener('click', async () => {
     $('r-start').textContent = 'cargando…';
     if (stream) stopCam();
     await start();
+    Rec.startSession();
+    // Si la banda ya está emparejada se engancha sola y el pulso queda grabado
+    // junto al video. Si no hay sensor, la sesión sigue igual.
+    if (window.HR && !HR.connected) HR.connect({ useSaved: true }).catch(() => {});
     $('r-panel').classList.remove('on');
     $('r-start').textContent = 'Reiniciar cámara';
   } catch (err) {
@@ -242,7 +241,12 @@ $('r-start').addEventListener('click', async () => {
   }
 });
 $('r-stop').addEventListener('click', () => stopCam());
-$('r-back').addEventListener('click', () => { stopCam(); showScreen('screen-home'); });
+$('r-back').addEventListener('click', async () => {
+  stopCam();
+  const s = await Rec.endSession();
+  if (s) console.log('sesión guardada', s.id, s.sets.length, 'series');
+  showScreen('screen-home');
+});
 
 // Salida de emergencia: mantener presionado. Invisible, no se dispara sin
 // querer, y funciona aunque no haya pose — que es justo lo que pasa cuando te

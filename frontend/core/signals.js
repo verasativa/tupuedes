@@ -71,7 +71,7 @@ export function computeSignals(f, w, h, exercise, forceSide) {
   const s = {
     i: f.i, t: f.t, ok: f.ok, vis: 0, side: /** @type {"L"|"R"} */ ("L"), visBoth: 0,
     kneeL: NaN, kneeR: NaN, knee: NaN, hipL: NaN, hipR: NaN, hip: NaN,
-    torso: NaN, bodyLine: NaN, bodyIncl: NaN, hipNorm: NaN,
+    torso: NaN, lean: NaN, bodyLine: NaN, bodyIncl: NaN, hipNorm: NaN, feetDy: NaN,
     valgusL: NaN, valgusR: NaN, asym: NaN,
   };
   if (!f.ok || !f.lm || !f.w) return s;
@@ -105,12 +105,19 @@ export function computeSignals(f, w, h, exercise, forceSide) {
   const ankM = mid(I(P.ankleL), I(P.ankleR));
   s.torso = fromVertical(hipM, shoM);
   s.bodyIncl = fromVertical(shoM, ankM);  // de pie ~0, plancha ~90
+  // Inclinación lateral CON signo: es la señal de forma del suitcase carry,
+  // donde importa hacia qué lado te vas, no cuánto te inclinas en general.
+  // Positivo = el torso cae hacia la derecha de la imagen.
+  s.lean = (Math.atan2(shoM.x - hipM.x, Math.abs(hipM.y - shoM.y) || 1) * 180) / Math.PI;
 
   const sHip = s.side === "L" ? P.hipL : P.hipR;
   const sKnee = s.side === "L" ? P.kneeL : P.kneeR;
   const sAnk = s.side === "L" ? P.ankleL : P.ankleR;
   const legLen = dist(I(sHip), I(sKnee)) + dist(I(sKnee), I(sAnk));
   s.hipNorm = legLen > 0 ? (I(sAnk).y - I(sHip).y) / legLen : NaN;
+  // Diferencia de altura entre tobillos, normalizada: oscila al caminar y de
+  // ahí salen los pasos del carry.
+  s.feetDy = legLen > 0 ? (I(P.ankleL).y - I(P.ankleR).y) / legLen : NaN;
 
   // Valgo: desviación x de la rodilla respecto de la recta tobillo-cadera,
   // normalizada por el ancho de cadera. Sólo tiene sentido en vista frontal.

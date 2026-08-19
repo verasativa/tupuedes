@@ -34,6 +34,7 @@
         <span class="tile-sub">nombre y datos</span>
       </button>
     </div>
+    <p class="hint" id="hr-status" hidden></p>
   </section>
 
   <!-- Pantalla 1: perfil.
@@ -41,7 +42,8 @@
        calorías, que simplemente no se muestra si falta. Nadie queda trabado
        en esta pantalla por no querer declarar su peso. -->
   <section id="screen-profile" class="screen">
-    <h1>BPM Dash</h1>
+    <button class="link-btn btn-home">&#8592; Módulos</button>
+    <h1 id="profile-title">Ajustes</h1>
 
     <label for="input-name">¿Cómo te llamas?</label>
     <input type="text" id="input-name" placeholder="Tu nombre" autocomplete="off" />
@@ -101,6 +103,7 @@
 
   <!-- Pantalla 2: configuración -->
   <section id="screen-config" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
     <h1>Configura tu entrenamiento</h1>
 
     <label for="input-series">Cantidad de series</label>
@@ -132,6 +135,7 @@
 
   <!-- Pantalla 3: conexión bluetooth -->
   <section id="screen-connect" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
     <h1>Conecta tu sensor BPM</h1>
     <p id="connect-status" class="hint">Presiona el botón y elige tu sensor en la lista.</p>
     <button id="btn-connect">🔗 Conectar por Bluetooth</button>
@@ -195,6 +199,7 @@
 
   <!-- Pantalla 5: resumen -->
   <section id="screen-summary" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
     <h1>¡Listo, <span id="summary-name"></span>!</h1>
     <p id="summary-total" class="hint"></p>
     <div id="summary-series"></div>
@@ -247,7 +252,12 @@
     <div id="r-panel" class="on">
       <h1>Reps</h1>
       <label for="r-ex">Ejercicio</label>
-      <select id="r-ex"><option value="squat">Sentadilla</option><option value="plank">Plancha</option></select>
+      <select id="r-ex">
+        <option value="squat">Sentadilla</option>
+        <option value="plank">Plancha</option>
+        <option value="hipthrust">Hip thrust</option>
+        <option value="carry">Suitcase carry</option>
+      </select>
       <label for="r-model">Modelo durante la serie</label>
       <select id="r-model"><option value="lite">lite</option><option value="heavy" selected>heavy</option></select>
       <label for="r-res">Resolución</label>
@@ -268,6 +278,8 @@
   <script src="vendor/share.js"></script>
 
   <script src="platform.js"></script>
+  <script src="hr.js"></script>
+  <script src="recorder.js"></script>
   <script src="storage.js"></script>
   <script src="profile.js"></script>
   <script src="app.js"></script>
