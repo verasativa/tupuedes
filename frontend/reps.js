@@ -193,7 +193,7 @@ async function fire(g, ok) {
   if (g === 'arriba') {
     setEstado('serie'); beep(880, 120);
     if (!ok) { beep(300, 160, 220); beep(300, 160, 440); }
-    Rec.startSet(stream, $('r-ex').value, 10);
+    Rec.startSet(stream, $('r-ex').value, 10, $('r-cam'));
     Rec.event('serie:inicio', { encuadre: ok });
   } else {
     if (machine) machine.finish(performance.now());

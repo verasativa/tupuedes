@@ -18,7 +18,7 @@ const Rec = (() => {
 
   let session = null;   // { id, t0Mono, t0Wall, sets: [] }
   let cur = null;       // serie en curso
-  let mr = null, chunks = [], unsubHr = null, track = null, prevFps = null;
+  let mr = null, chunks = [], unsubHr = null, canvas = null, drawTimer = null, recStream = null;
 
   function mime() {
     for (const m of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']) {
@@ -55,7 +55,7 @@ const Rec = (() => {
     },
 
     /** @param {MediaStream} stream @param {string} exercise @param {number} fps */
-    async startSet(stream, exercise, fps = 10) {
+    async startSet(stream, exercise, fps = 10, video = null) {
       if (!session) this.startSession();
       if (cur) await this.stopSet();
       cur = {
@@ -63,17 +63,31 @@ const Rec = (() => {
         tStart: performance.now(), landmarks: [], hr: [], events: [],
       };
 
-      // Bajar la tasa del track: el recorder graba lo que el track entrega, así
-      // que no hace falta dibujar el video en un canvas para diezmarlo.
-      track = stream.getVideoTracks()[0];
-      try {
-        prevFps = track.getSettings().frameRate;
-        await track.applyConstraints({ frameRate: { ideal: fps, max: fps } });
-      } catch (e) { prevFps = null; }
+      // Se graba un canvas, no el track directo.
+      //
+      // El track reporta 720x1280 (vertical) y es lo que ve MediaPipe, pero
+      // MediaRecorder escribía 1280x720: la orientación nativa del sensor. El
+      // archivo quedaba en distinta orientación que el stream analizado, así
+      // que reanalizarlo después metía la pose de costado — el mismo problema
+      // de rotación que ya nos costó caro con los videos del teléfono.
+      //
+      // Dibujar cuesta un drawImage por frame, que a 10 fps es despreciable, y
+      // de paso fija resolución y tasa sin depender de que la cámara respete
+      // las restricciones.
+      const v = video;
+      canvas = document.createElement('canvas');
+      canvas.width = v.videoWidth;
+      canvas.height = v.videoHeight;
+      const ctx = canvas.getContext('2d');
+      drawTimer = setInterval(() => {
+        try { ctx.drawImage(v, 0, 0, canvas.width, canvas.height); } catch (e) {}
+      }, Math.round(1000 / fps));
+      cur.video = { w: canvas.width, h: canvas.height, fps };
 
       chunks = [];
       try {
-        mr = new MediaRecorder(stream, { mimeType: mime(), videoBitsPerSecond: 2_000_000 });
+        recStream = canvas.captureStream(fps);
+        mr = new MediaRecorder(recStream, { mimeType: mime(), videoBitsPerSecond: 2_000_000 });
         mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
         mr.start(1000);
       } catch (e) { mr = null; cur.videoError = String(e.message || e); }
@@ -108,10 +122,9 @@ const Rec = (() => {
         });
       }
       mr = null;
-      if (track && prevFps) {
-        try { await track.applyConstraints({ frameRate: { ideal: prevFps } }); } catch (e) {}
-      }
-      track = null;
+      clearInterval(drawTimer); drawTimer = null;
+      recStream?.getTracks().forEach((t) => t.stop());
+      recStream = null; canvas = null;
 
       const base = `tupuedes/${session.id}/serie-${String(set.n).padStart(2, '0')}`;
       // Objeto liviano: `set.landmarks` se vacía al final y devolverlo entero
@@ -120,6 +133,7 @@ const Rec = (() => {
         n: set.n, exercise: set.exercise, frames: set.landmarks.length,
         hrSamples: set.hr.length, durMs: set.tEnd - set.tStart,
         videoBytes: blob ? blob.size : 0,
+        video: set.video, resolutionWarning: set.resolutionWarning,
       };
       try {
         // Los landmarks van en JSONL, una línea por frame: mismo formato que el
@@ -129,6 +143,7 @@ const Rec = (() => {
         await write(`${base}.jsonl`, [header, ...set.landmarks.map((f) => JSON.stringify(f))].join('\n'), 'utf8');
         await write(`${base}.json`, JSON.stringify({
           exercise: set.exercise, n: set.n, tStart: set.tStart, tEnd: set.tEnd,
+          video: set.video, resolutionWarning: set.resolutionWarning,
           hr: set.hr, events: set.events, videoBytes: out.videoBytes,
         }, null, 2), 'utf8');
         if (blob && blob.size) {
