@@ -2,16 +2,27 @@ node_modules/
 __pycache__/
 *.pyc
 
-# Datos: pesados y derivables. Los videos crudos viven fuera del repo.
+# Datos personales. Las sesiones grabadas traen video de quien entrena y
+# landmarks de pose, que son biométricos: nunca entran al repo. Los videos
+# crudos de laboratorio viven fuera del árbol.
+/data/sesiones/
+/data/raw/
+/data/anotados/
+
+# Derivados del pipeline: pesados y regenerables desde el video crudo con
+# normalize -> extract -> run -> render.
 /data/normalized/
 /data/landmarks/
 /data/landmarks_heavy/
 /data/states/
 /data/annotated/
+/data/*.svg
 
 # Modelos y wasm: se descargan, no se versionan (ver README).
 /models/*.task
 /bench/models/
 /bench/vendor/
+
+# Certificados autofirmados para servirle HTTPS al teléfono en la LAN.
 /bench/.cert.pem
 /bench/.key.pem
