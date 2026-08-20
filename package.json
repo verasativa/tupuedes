@@ -1,6 +1,10 @@
 {
+  "name": "tupuedes",
+  "version": "0.1.0",
+  "description": "Conteo, cronometraje y forma de ejercicios de fuerza por visión por computador, en el dispositivo",
+  "license": "GPL-3.0-only",
+  "type": "module",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.0.1"
-  },
-  "type": "module"
+  }
 }
