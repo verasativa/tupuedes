@@ -1,0 +1,26 @@
+services:
+  bpm-backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: bpm-backend
+    restart: unless-stopped
+    volumes:
+      - bpm_data:/data
+    # Si tu nginx custom vive en la misma red de docker, quita el "ports" de
+    # abajo y en su lugar haz proxy_pass a http://bpm-backend:8000 desde el
+    # .conf de nginx. Deja el mapeo de puertos solo si quieres pegarle directo
+    # sin pasar por nginx (útil para probar).
+    ports:
+      - "8084:8000"
+    networks:
+      - bpm-net
+
+networks:
+  bpm-net:
+    name: bpm-net
+    # Si tu nginx corre en otro compose/red, únelo a esta red externa:
+    # external: true
+
+volumes:
+  bpm_data:

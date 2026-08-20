@@ -1,0 +1,11 @@
+# El ~/Repositories/.mise.toml de más arriba pinea node 20 para todos los
+# proyectos que cuelgan de ahí, y el CLI de Capacitor 8 exige >=22: con node 20
+# `npx cap sync` muere con "The Capacitor CLI requires NodeJS >=22.0.0" antes de
+# hacer nada. Este archivo gana sobre el del directorio padre y solo afecta a
+# este repo.
+#
+# Node acá solo corre el CLI de Capacitor y el `cp` de `npm run vendor`; el
+# build de Android va por Gradle y no lo ve. Ojo que eso NO aplica al JDK, que
+# sí tiene techo y está fijado aparte en los scripts de package.json.
+[tools]
+node = "25"

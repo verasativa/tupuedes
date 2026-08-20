@@ -1,0 +1,492 @@
+:root {
+  --bg: #0e0f12;
+  --panel: #1a1c20;
+  --text: #f2f2f2;
+  --muted: #9a9ea6;
+  --green: #34c759;
+  --yellow: #ffcc00;
+  --red: #ff3b30;
+  --accent: #4da3ff;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* El padding superior/inferior respeta las safe areas: con viewport-fit=cover
+   (necesario para usar la pantalla completa en la app) el contenido si no se
+   mete bajo la barra de estado y bajo la barra de gestos. */
+.screen {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  padding: calc(16px + env(safe-area-inset-top)) 16px
+           calc(16px + env(safe-area-inset-bottom));
+  min-height: 100vh;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.screen.active { display: flex; }
+
+h1 { font-size: 1.4rem; margin: 0 0 8px; }
+
+label { font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+
+input[type="text"], input[type="number"] {
+  background: var(--panel);
+  border: 1px solid #2c2f36;
+  color: var(--text);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 1rem;
+  width: 100%;
+}
+
+button {
+  background: var(--accent);
+  color: #041018;
+  border: none;
+  padding: 14px 18px;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 10px;
+}
+
+button:disabled {
+  background: #2c2f36;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+#btn-finish { background: var(--red); color: white; }
+#btn-pause { background: var(--panel); color: var(--text); border: 1px solid #2c2f36; }
+
+.hint { color: var(--muted); font-size: 0.85rem; }
+
+select {
+  background: var(--panel);
+  border: 1px solid #2c2f36;
+  color: var(--text);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 1rem;
+  width: 100%;
+}
+
+/* Dos campos cortos por fila: año de nacimiento y peso caben de sobra y así
+   el formulario de perfil no se vuelve una columna interminable. */
+.field-row { display: flex; gap: 10px; }
+.field-row > div { flex: 1; display: flex; flex-direction: column; }
+
+/* Lo que casi nadie va a llenar va plegado, para que no compita con el
+   nombre, que es lo único obligatorio. */
+.extra summary {
+  color: var(--accent);
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+/* Secundario respecto al botón de avanzar: mismo tamaño de toque, sin el
+   peso visual de un botón lleno. */
+.link-btn {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 500;
+  margin-top: 0;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 0.9rem;
+  margin-top: 10px;
+}
+.check-row input { width: 20px; height: 20px; flex-shrink: 0; }
+
+.ranges-row {
+  display: flex;
+  gap: 10px;
+}
+.ranges-row > div {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.ranges-row input {
+  background: transparent;
+  border: none;
+  padding: 6px;
+  text-align: center;
+}
+
+.dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.dot-green { background: var(--green); }
+.dot-yellow { background: var(--yellow); }
+.dot-red { background: var(--red); }
+
+/* --- pantalla principal --- */
+
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.timer-block {
+  flex: 1;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 10px 14px;
+  text-align: center;
+}
+.timer-label { display: block; font-size: 0.75rem; color: var(--muted); }
+.timer-value { display: block; font-size: 1.4rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* En la pantalla de entrenamiento el dial es lo único que importa y se lee de
+   reojo, a un metro y sudando: se le da todo el ancho disponible. Los laterales
+   bajan a 6px y el tope de 340px se levanta, que era lo que dejaba ~17% del
+   ancho sin usar en un teléfono de 411px. */
+#screen-main {
+  padding-left: 6px;
+  padding-right: 6px;
+  max-width: 560px;
+  gap: 10px;
+}
+
+.gauge-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+/* Sin max-width: el cuadrado del viewBox lo limita el ancho del contenedor.
+   El .screen de 560px es el único techo, para que no se vuelva absurdo en
+   pantallas grandes. */
+#gauge-svg { width: 100%; display: block; }
+
+/* Capa propia para la aguja, superpuesta al dial y por encima del indicador.
+   Hace falta porque el dial es un SVG estático y las flechas son HTML
+   posicionado: sin esto la aguja desaparecía por debajo de la flecha de subir
+   cada vez que barría esa zona (el indicador está a 42px del centro y la aguja
+   mide 100, así que lo cruza sí o sí).
+
+   Va transparente y sin capturar clicks, así que lo único que aporta es orden
+   de pintado. `inset: 0` calza con el dial porque el SVG de abajo ocupa el
+   ancho completo del contenedor y su viewBox es cuadrado. */
+.needle-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+/* La aguja es un <g> que rota sobre el centro del viewBox (300x300). */
+#gauge-needle {
+  transform-origin: 150px 150px;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* En fila y no apilado: apilado no cabe entre los números del dial y el cubo
+   central, se montaba sobre el número de arriba. */
+.indicator {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6%;
+  width: 46%;
+  justify-content: center;
+}
+
+/* Escalan con el dial en vez de un tamaño fijo: son lo que se lee de reojo a
+   un metro, así que aprovechan el ancho que ganó el tacómetro. El techo del
+   clamp evita que se monten sobre el número de arriba y el cubo central. */
+.ind-shape {
+  font-size: clamp(1.4rem, 8vw, 2.6rem);
+  line-height: 1;
+  opacity: 0.12;
+  transition: opacity 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  color: var(--muted);
+}
+
+/* El activo además crece: la diferencia se nota antes que el color cuando vas
+   sudando y mirando de reojo. */
+.ind-shape.active-up,
+.ind-shape.active-circle,
+.ind-shape.active-down {
+  transform: scale(1.25);
+}
+
+.ind-shape.active-up { opacity: 1; color: var(--yellow); }
+.ind-shape.active-circle { opacity: 1; color: var(--green); }
+.ind-shape.active-down { opacity: 1; color: var(--accent); }
+.ind-shape.blink { animation: blink 0.5s step-start infinite; color: var(--red) !important; opacity: 1 !important; }
+
+@keyframes blink {
+  50% { opacity: 0.15; }
+}
+
+/* Va en el hueco inferior del arco, donde el BMW mete el reloj de aceite. */
+.bpm-readout {
+  position: absolute;
+  top: 74%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.bpm-readout #bpm-value {
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.bpm-readout .bpm-unit { display: block; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.08em; }
+
+.alert-banner {
+  background: var(--red);
+  color: white;
+  text-align: center;
+  padding: 10px;
+  border-radius: 10px;
+  font-weight: 700;
+  animation: blink 0.5s step-start infinite;
+}
+.alert-banner.hidden { display: none; }
+
+.phase-message {
+  text-align: center;
+  font-size: 1rem;
+  min-height: 1.4em;
+}
+
+/* Barra de progreso de la sesión completa: un segmento por serie, para ver de
+   un vistazo cuánto llevas y cuánto falta sin leer el "Serie 3/6" de arriba.
+
+   Máximo 3 por fila. Repartir 6 segmentos a lo ancho los dejaba flacos y el
+   relleno parcial del que está en curso se volvía difícil de leer de reojo
+   sudando; en bloques de 3 cada uno tiene ancho de sobra. Una última fila
+   incompleta queda alineada a la izquierda y con segmentos del mismo tamaño
+   que los demás, que es lo que hace legible el "me faltan 2".
+
+   El costo es alto y crece: 20 series serían 7 filas. Con las cuentas
+   habituales (5-8) son 2 o 3 filas y se paga barato. */
+.series-progress {
+  --sp-gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px var(--sp-gap);
+  padding: 0 6px;
+}
+
+.sp-seg {
+  /* Ancho fijo de un tercio en vez de flex:1, si no la última fila estiraría
+     sus segmentos hasta llenar el ancho y parecerían series más largas. */
+  flex: 0 0 calc((100% - 2 * var(--sp-gap)) / 3);
+  height: 10px;
+  background: #2c2f36;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* La serie en curso se marca con un halo: con muchos segmentos el relleno
+   parcial solo no basta para ubicarla de reojo. */
+.sp-seg.current {
+  box-shadow: 0 0 0 2px rgba(77, 163, 255, 0.55);
+}
+
+.sp-fill {
+  height: 100%;
+  width: 0;
+  background: var(--green);
+  border-radius: 4px;
+  transition: width 0.4s linear;
+}
+
+/* En recuperación el push ya está completo: el segmento va lleno pero en azul,
+   el mismo color que la flecha de bajar. */
+.sp-seg.recovery .sp-fill { background: var(--accent); }
+
+/* Va pegado bajo la barra: sigue siendo el número de apoyo — la barra es lo
+   que se lee de reojo — pero al 0.8rem original quedaba ilegible a un metro
+   sudando. Tabular para que no baile al cambiar de decimal. */
+.progress-pct {
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+/* En calentamiento el segmento va vacío pero marcado: todavía no hay push que
+   mostrar, y dejarlo idéntico a los que faltan escondería dónde estás. */
+.sp-seg.warmup { box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.5); }
+
+/* Solo aparece en las pausas. En fila para que no empuje los controles hacia
+   abajo, que son lo que se busca a tientas al terminar. */
+.watts-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.watts-entry.hidden { display: none; }
+.watts-entry label { margin-top: 0; flex: 1; }
+.watts-entry input {
+  width: 92px;
+  flex-shrink: 0;
+  text-align: center;
+  padding: 8px;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+}
+.controls button { flex: 1; }
+
+/* Bloque de métricas derivadas del resumen (calorías, HRR, vatios). Se
+   diferencia de las filas por serie: son de la sesión completa. */
+#summary-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.metric-card {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.metric-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.metric-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* El margen de error va pegado al número y no en una nota al pie: si el
+   número se puede leer solo, se va a leer solo. */
+.metric-note { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+
+#summary-series {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.summary-row {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+/* --- pantalla de módulos --- */
+.tiles { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.tile {
+  display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto auto;
+  align-items: center; gap: 2px 14px; text-align: left;
+  background: var(--panel); border: 1px solid #2c2f36; border-radius: 14px;
+  padding: 18px 16px; margin-top: 0; color: var(--text);
+}
+.tile-ico, .tile-ico-img { grid-row: 1 / 3; font-size: 44px; line-height: 1;
+  width: 56px; height: 56px; display: block; object-fit: contain; text-align: center; }
+.tile-name { font-size: 1.15rem; font-weight: 600; align-self: end; }
+.tile-sub { font-size: 0.85rem; color: var(--muted); font-weight: 400; align-self: start; }
+.tile.disabled { opacity: 0.45; }
+
+/* --- módulo reps: pantalla completa, la cámara manda --- */
+#screen-reps { padding: 0; max-width: none; gap: 0; position: relative;
+  height: 100vh; overflow: hidden; background: #000; }
+#screen-reps.active { display: block; }
+#r-cam, #r-ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+#r-cam { object-fit: cover; transform: scaleX(-1); }
+#r-ov { transform: scaleX(-1); }
+
+/* Un solo canal de estado: gris en reposo, verde en serie, rojo sólo si hay
+   problema. El rojo nunca significa "entrenando". */
+#r-frame { position: absolute; inset: 8px; border: 4px solid #3a3d44;
+  border-radius: 16px; pointer-events: none; transition: border-color .2s ease; }
+#r-frame.serie { border-color: var(--green); }
+#r-frame.alerta { border-color: var(--red); animation: blink .5s step-start infinite; }
+#r-frame.pulso { border-color: var(--text); border-width: 8px; }
+
+/* Enorme a propósito: el teléfono está a 3 m y a esa distancia sólo se leen
+   números muy grandes, colores y movimiento. */
+#r-count { position: absolute; top: calc(env(safe-area-inset-top) + 6px); left: 0; right: 0;
+  text-align: center; font-size: 26vh; line-height: .95; font-variant-numeric: tabular-nums;
+  font-weight: 500; color: var(--muted); text-shadow: 0 2px 24px rgba(0,0,0,.75);
+  transition: color .2s, transform .12s; pointer-events: none; }
+#r-count.serie { color: var(--text); }
+#r-count.tick { transform: scale(1.06); }
+#r-count.dim { opacity: .35; }
+
+#r-hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px);
+  left: 0; right: 0; text-align: center; color: var(--muted); font-size: 14px; }
+/* La barra a 6 px era invisible a 3 m. Ahora es alta, ancha, y lleva la marca
+   del objetivo de profundidad: deja de ser telemetría y pasa a decirte si la
+   repetición va a contar. */
+#r-bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px);
+  left: 8%; right: 8%; height: 22px; background: #0e0f12cc; border-radius: 11px;
+  overflow: hidden; display: none; border: 1px solid #ffffff22; }
+#r-bar i { display: block; height: 100%; width: 0; background: var(--yellow);
+  border-radius: 11px 0 0 11px; transition: width .06s linear; }
+#r-bar #r-bar-target { position: absolute; top: -4px; bottom: -4px; width: 4px;
+  background: var(--text); border-radius: 2px; box-shadow: 0 0 6px #000; }
+
+/* Dos señales para el gesto: que está siendo visto (la forma se rellena) y que
+   se disparó (destello). Sin la primera no sabes si sostener más. */
+#r-gest { position: absolute; top: 50%; left: 0; right: 0; height: 26vh;
+  transform: translateY(-50%); display: none; pointer-events: none; }
+#r-gest svg { height: 100%; display: block; margin: 0 auto;
+  filter: drop-shadow(0 2px 20px rgba(0,0,0,.8)); }
+#r-gest.on { display: block; }
+#r-gest.fired { animation: r-fired .7s ease-out forwards; }
+@keyframes r-fired { 0% { transform: translateY(-50%) scale(1); opacity: 1; }
+  25% { transform: translateY(-50%) scale(1.18); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1.05); opacity: 0; } }
+
+/* Una forma, no una frase: "te falta cuerpo" no se lee a 3 m, una flecha sí. */
+#r-warn { position: absolute; top: 44%; left: 10%; right: 10%; background: var(--red);
+  border-radius: 14px; padding: 18px 10px; text-align: center; display: none;
+  animation: blink .5s step-start infinite; }
+#r-warn .ico { font-size: 15vh; line-height: 1; color: #501313; }
+#r-warn .txt { font-size: 5vh; color: #501313; margin-top: 6px; font-weight: 600; }
+
+#r-gear { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: 12px;
+  width: 46px; height: 46px; border-radius: 23px; background: #0e0f1288;
+  border: 1px solid #ffffff22; color: var(--muted); font-size: 24px;
+  display: flex; align-items: center; justify-content: center; }
+#r-gear.dim { opacity: .25; }
+
+#r-panel { position: absolute; inset: 0; background: #0e0f12f2; display: none;
+  flex-direction: column; gap: 8px; overflow: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+#r-panel.on { display: flex; }

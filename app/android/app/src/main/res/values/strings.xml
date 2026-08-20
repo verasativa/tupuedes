@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tú puedes</string>
+    <string name="title_activity_main">Tú puedes</string>
+    <string name="package_name">com.verasativa.tupuedes</string>
+    <string name="custom_url_scheme">com.verasativa.tupuedes</string>
+</resources>

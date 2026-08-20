@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Tú puedes</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- Pantalla 0: los módulos. Cardio existe; reps es visión por computador;
+       trails todavía no. -->
+  <section id="screen-home" class="screen active">
+    <h1>Tú puedes</h1>
+    <div class="tiles">
+      <button class="tile" id="tile-cardio">
+        <img src="icon-cardio.png" alt="" class="tile-ico-img" />
+        <span class="tile-name">Cardio</span>
+        <span class="tile-sub">banda de pulso</span>
+      </button>
+      <button class="tile" id="tile-reps">
+        <span class="tile-ico" aria-hidden="true">&#127947;&#65039;&#8205;&#9792;&#65039;</span>
+        <span class="tile-name">Reps</span>
+        <span class="tile-sub">conteo por cámara</span>
+      </button>
+      <button class="tile disabled" id="tile-trails" disabled>
+        <span class="tile-ico" aria-hidden="true">&#128690;</span>
+        <span class="tile-name">Trails</span>
+        <span class="tile-sub">pronto</span>
+      </button>
+      <button class="tile" id="tile-settings">
+        <span class="tile-ico" aria-hidden="true">&#9881;&#65039;</span>
+        <span class="tile-name">Ajustes</span>
+        <span class="tile-sub">nombre y datos</span>
+      </button>
+    </div>
+    <p class="hint" id="hr-status" hidden></p>
+  </section>
+
+  <!-- Pantalla 1: perfil.
+       Solo el nombre es obligatorio. Todo lo demás alimenta la estimación de
+       calorías, que simplemente no se muestra si falta. Nadie queda trabado
+       en esta pantalla por no querer declarar su peso. -->
+  <section id="screen-profile" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
+    <h1 id="profile-title">Ajustes</h1>
+
+    <label for="input-name">¿Cómo te llamas?</label>
+    <input type="text" id="input-name" placeholder="Tu nombre" autocomplete="off" />
+
+    <p class="hint">Lo de abajo es opcional y solo se usa para estimar calorías. Queda en este teléfono.</p>
+
+    <div class="field-row">
+      <div>
+        <label for="input-birth-year">Año de nacimiento</label>
+        <input type="number" id="input-birth-year" min="1900" max="2100" placeholder="1985" />
+      </div>
+      <div>
+        <label for="input-weight">Peso (kg)</label>
+        <input type="number" id="input-weight" min="20" max="300" step="0.5" placeholder="75" />
+      </div>
+    </div>
+
+    <label for="input-hormonal">Perfil hormonal actual</label>
+    <select id="input-hormonal">
+      <option value="unknown">Prefiero no decir / en transición / no sé</option>
+      <option value="testosterone">Testosterona en rango típico masculino</option>
+      <option value="estrogen">Estrógeno en rango típico femenino</option>
+    </select>
+    <p class="hint">
+      La ecuación de calorías lo usa como sustituto de hemoglobina y masa magra,
+      que es lo que de verdad cambia el cálculo — por eso importa tu perfil
+      hormonal de hoy y no el sexo asignado al nacer. Si no lo declaras se
+      promedian ambas ecuaciones y el margen de error se muestra más ancho.
+    </p>
+
+    <details class="extra">
+      <summary>VO₂max, si lo tienes medido</summary>
+      <p class="hint">
+        Si lo llenas, el cálculo deja de depender del perfil hormonal. Ojo: un
+        VO₂max sacado de una tabla por edad y sexo no sirve acá — sería meter
+        por otra puerta el mismo dato que estamos tratando de no suponer.
+      </p>
+      <div class="field-row">
+        <div>
+          <label for="input-vo2max">VO₂max (ml/kg/min)</label>
+          <input type="number" id="input-vo2max" min="10" max="100" step="0.1" placeholder="—" />
+        </div>
+        <div>
+          <label for="input-vo2max-source">¿De dónde salió?</label>
+          <select id="input-vo2max-source">
+            <option value="">—</option>
+            <option value="lab">Ergoespirometría (gases)</option>
+            <option value="field">Test de campo</option>
+            <option value="watch">Estimado del reloj</option>
+          </select>
+        </div>
+      </div>
+    </details>
+
+    <button id="btn-profile-next">Siguiente</button>
+  </section>
+
+  <!-- Pantalla 2: configuración -->
+  <section id="screen-config" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
+    <h1>Configura tu entrenamiento</h1>
+
+    <label for="input-series">Cantidad de series</label>
+    <input type="number" id="input-series" value="6" min="1" max="30" />
+
+    <label for="input-duration">Duración por serie (minutos)</label>
+    <input type="number" id="input-duration" value="5" min="1" max="60" step="0.5" />
+
+    <label>Rangos de pulsaciones (bpm)</label>
+    <div class="ranges-row">
+      <div>
+        <span class="dot dot-green"></span>
+        <input type="number" id="input-green" value="132" />
+      </div>
+      <div>
+        <span class="dot dot-yellow"></span>
+        <input type="number" id="input-yellow" value="154" />
+      </div>
+      <div>
+        <span class="dot dot-red"></span>
+        <input type="number" id="input-red" value="175" />
+      </div>
+    </div>
+    <p class="hint">El verde arranca en el primer valor, el amarillo (zona de trabajo) en el segundo, y pasarte del tercero dispara la alerta.</p>
+
+    <button id="btn-config-next">Conectar sensor</button>
+    <button id="btn-edit-profile" class="link-btn">Editar mis datos</button>
+  </section>
+
+  <!-- Pantalla 3: conexión bluetooth -->
+  <section id="screen-connect" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
+    <h1>Conecta tu sensor BPM</h1>
+    <p id="connect-status" class="hint">Presiona el botón y elige tu sensor en la lista.</p>
+    <button id="btn-connect">🔗 Conectar por Bluetooth</button>
+    <button id="btn-start" disabled>Empezar entrenamiento</button>
+  </section>
+
+  <!-- Pantalla 4: entrenamiento -->
+  <section id="screen-main" class="screen">
+
+    <div class="top-bar">
+      <div class="timer-block">
+        <span class="timer-label">Total</span>
+        <span id="timer-total" class="timer-value">00:00</span>
+      </div>
+      <div class="timer-block">
+        <span class="timer-label" id="series-phase-label">Serie 1/6</span>
+        <span id="timer-series" class="timer-value">05:00</span>
+      </div>
+    </div>
+
+    <div class="gauge-wrap">
+      <svg id="gauge-svg" viewBox="0 0 300 220" xmlns="http://www.w3.org/2000/svg"></svg>
+
+      <div class="indicator" id="indicator">
+        <div class="ind-shape ind-up" id="ind-up">▲</div>
+        <div class="ind-shape ind-circle" id="ind-circle">●</div>
+        <div class="ind-shape ind-down" id="ind-down">▼</div>
+      </div>
+
+      <!-- La aguja va en su propia capa, encima del indicador: el dial es un
+           SVG estático y el indicador es HTML posicionado, así que sin esto la
+           aguja se metía por debajo de las flechas al barrer esa zona. -->
+      <svg id="gauge-needle-layer" class="needle-layer" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"></svg>
+
+      <div class="bpm-readout">
+        <span id="bpm-value">--</span>
+        <span class="bpm-unit">bpm</span>
+      </div>
+    </div>
+
+    <div id="alert-banner" class="alert-banner hidden">⚠ ¡Demasiado alto! Baja un poco</div>
+
+    <p id="phase-message" class="phase-message">Conectando...</p>
+
+    <!-- Un segmento por serie: llenas las completadas, parcial la actual. -->
+    <div id="series-progress" class="series-progress"></div>
+    <div id="progress-pct" class="progress-pct">0.0%</div>
+
+    <!-- Solo aparece en las pausas, nunca durante el push: es el único rato en
+         que puedes mirar la consola y escribir. Se puede dejar en blanco. -->
+    <div id="watts-entry" class="watts-entry hidden">
+      <label for="input-watts" id="watts-label">Vatios promedio de la serie</label>
+      <input type="number" id="input-watts" min="0" max="2000" inputmode="numeric" placeholder="opcional" />
+    </div>
+
+    <div class="controls">
+      <button id="btn-pause">Pausar</button>
+      <button id="btn-finish">Terminar</button>
+    </div>
+  </section>
+
+  <!-- Pantalla 5: resumen -->
+  <section id="screen-summary" class="screen">
+    <button class="link-btn btn-home">&#8592; Módulos</button>
+    <h1>¡Listo, <span id="summary-name"></span>!</h1>
+    <p id="summary-total" class="hint"></p>
+    <div id="summary-series"></div>
+    <div id="summary-metrics"></div>
+
+    <label class="check-row">
+      <input type="checkbox" id="chk-export-profile" checked />
+      <span>Incluir mis datos personales en el archivo</span>
+    </label>
+    <p class="hint">
+      El JSON sale por el diálogo de compartir. Con esto marcado viajan también
+      tu año de nacimiento, peso y perfil hormonal; sin marcar van solo las
+      curvas de pulso y los resúmenes por serie.
+    </p>
+
+    <p id="export-status" class="hint"></p>
+    <button id="btn-export">⬇ Exportar historial (JSON)</button>
+    <button id="btn-restart">Nuevo entrenamiento</button>
+  </section>
+
+  <!-- Runtime de Capacitor + plugins (builds IIFE, copiados por `npm run vendor`).
+       En web quedan inertes salvo por el fallback a Web Bluetooth. -->
+  <script src="vendor/capacitor.js"></script>
+  <script src="vendor/synapse.js"></script>
+  <!-- El IIFE de filesystem espera un global llamado `synapse`, pero el UMD lo
+       publica como `outsystemsSynapse`. Alias en vez de meter un bundler. -->
+  <script>var synapse = window.outsystemsSynapse;</script>
+  <script src="vendor/bluetooth-le.js"></script>
+  <script src="vendor/keep-awake.js"></script>
+  <script src="vendor/filesystem.js"></script>
+
+  <!-- Módulo reps. Pantalla completa: la cámara ocupa todo y el resto es overlay.
+       Se sale de la serie con el gesto de brazos cruzados, con el engranaje, o
+       manteniendo presionado en cualquier parte. -->
+  <section id="screen-reps" class="screen">
+    <video id="r-cam" playsinline muted autoplay></video>
+    <canvas id="r-ov"></canvas>
+    <div id="r-frame"></div>
+    <div id="r-count">0</div>
+    <div id="r-bar"><i></i><span id="r-bar-target"></span></div>
+    <div id="r-gest"><svg viewBox="0 0 100 100">
+      <defs><clipPath id="r-clip"><rect id="r-fill-rect" x="0" y="100" width="100" height="100"/></clipPath></defs>
+      <polygon id="r-gline" points="" fill="none" stroke-width="5" stroke-linejoin="round"/>
+      <polygon id="r-gfill" points="" clip-path="url(#r-clip)"/>
+    </svg></div>
+    <div id="r-warn"><div class="ico">&#8593;</div><div class="txt">atrás</div></div>
+    <div id="r-hint">toca el engranaje para partir</div>
+    <div id="r-gear">&#9881;</div>
+
+    <div id="r-panel" class="on">
+      <h1>Reps</h1>
+      <label for="r-ex">Ejercicio</label>
+      <select id="r-ex">
+        <option value="squat">Sentadilla</option>
+        <option value="plank">Plancha</option>
+        <option value="hipthrust">Hip thrust</option>
+        <option value="carry">Suitcase carry</option>
+      </select>
+      <label for="r-model">Modelo durante la serie</label>
+      <select id="r-model"><option value="lite">lite</option><option value="heavy" selected>heavy</option></select>
+      <label for="r-res">Resolución</label>
+      <select id="r-res"><option value="480">480p</option><option value="720" selected>720p</option></select>
+      <label for="r-depth">Profundidad objetivo</label>
+      <select id="r-depth">
+        <option value="suave">Suave</option>
+        <option value="normal" selected>Normal</option>
+        <option value="profunda">Profunda</option>
+      </select>
+      <label for="r-extras">Overlay</label>
+      <select id="r-extras">
+        <option value="skel">esqueleto</option>
+        <option value="both">esqueleto y barra</option>
+        <option value="none">sin overlay</option>
+      </select>
+      <button id="r-start">Arrancar cámara</button>
+      <button id="r-stop" class="link-btn">Detener cámara</button>
+      <button id="r-back" class="link-btn">Volver a los módulos</button>
+      <p class="hint" id="r-stats">—</p>
+    </div>
+  </section>
+
+  <script src="vendor/share.js"></script>
+
+  <script src="platform.js"></script>
+  <script src="hr.js"></script>
+  <script src="recorder.js"></script>
+  <script src="storage.js"></script>
+  <script src="profile.js"></script>
+  <script src="app.js"></script>
+  <script type="module" src="reps.js"></script>
+</body>
+</html>

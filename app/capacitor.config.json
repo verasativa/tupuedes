@@ -1,0 +1,15 @@
+{
+  "appId": "com.verasativa.tupuedes",
+  "appName": "Tú puedes",
+  "webDir": "frontend",
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Buscando sensores...",
+        "cancel": "Cancelar",
+        "availableDevices": "Sensores disponibles",
+        "noDeviceFound": "No se encontró ningún sensor"
+      }
+    }
+  }
+}
