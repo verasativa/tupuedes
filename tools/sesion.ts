@@ -55,6 +55,7 @@ console.log(`  calibración final: ${JSON.stringify(cfg.calibrator?.calib)}`);
 console.log(`  esfuerzo: p95 ${q(eff,95)?.toFixed(2)}  p50 ${q(eff,50)?.toFixed(2)}  max ${Math.max(...eff).toFixed(2)}`);
 const cruces = (th: number) => { let n=0, above=false;
   for (const e of eff) { if (!above && e>=th) { n++; above=true; } else if (above && e<th-0.1) above=false; } return n; };
-console.log(`  cruces del umbral: start(0.30) ${cruces(0.30)} · enter(0.62) ${cruces(0.62)} · si fuera 0.45 -> ${cruces(0.45)}`);
+console.log(`  cruces del umbral: start(${cfg.start}) ${cruces(cfg.start)} · activación(${cfg.enter.toFixed(2)}) ${cruces(cfg.enter)}`
+  + (Number.isFinite(cfg.optimo) ? ` · óptimo(${cfg.optimo}) ${cruces(cfg.optimo)}` : ""));
 console.log(`  la máquina cuenta: ${m.reps.length} reps, ${m.partials} parciales`);
 if (m.reps.length) console.log(`    ROM de las contadas: ${m.reps.map(r=>r.maxEffort.toFixed(2)).join(", ")}`);

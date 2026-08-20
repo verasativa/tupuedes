@@ -81,6 +81,11 @@
     border-radius: 10px; padding: 12px 14px; font: inherit; width: 100%; }
   button.go { background: var(--accent); color: #041018; font-weight: 600; border: none; }
   #stats { font: 12px/1.6 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
+  /* El resultado se queda hasta la próxima medición, y se puede seleccionar
+     para copiarlo: leerlo de una foto de la pantalla es innecesariamente penca. */
+  #res60:not(:empty) { font: 13px/1.7 ui-monospace, monospace; color: var(--text);
+    white-space: pre-wrap; user-select: text; background: var(--panel);
+    border: 1px solid #2c2f36; border-radius: 10px; padding: 10px 12px; }
 </style>
 </head>
 <body>
@@ -117,6 +122,10 @@
   <button id="test">Medir 60 s</button>
   <button id="stop">Detener cámara</button>
   <div id="stats">—</div>
+  <!-- El resultado vive aparte de #stats: el bucle reescribe #stats cada
+       cuadro, así que un resultado añadido ahí duraba un cuadro y era
+       imposible de leer. -->
+  <div id="res60"></div>
 </div>
 
 <script type="module">
@@ -185,7 +194,7 @@ let lmRest=null, lmWork=null, active=null, stream=null, running=false;
 let estado='reposo', gateOpen=false, closedSince=NaN;
 let cal=new Calib(), reps=new Reps();
 let gSince={arriba:0,cruzado:0}, armed={arriba:true,cruzado:true};
-let fpsWin=[], msWin=[], lastT=0, lastCall=0, testUntil=0, testS=[];
+let fpsWin=[], msWin=[], lastT=0, lastCall=0, testUntil=0, testS=[], testMs=[];
 let extras='skel';
 let badSince = 0;
 
@@ -233,13 +242,17 @@ function loop(){
   if(!running) return;
   // En reposo basta muestrear lento: el gesto se sostiene 1.5 s y así el
   // teléfono no gasta durante los descansos, que son la mayor parte de la sesión.
-  const limit = estado==='serie' ? 0 : 5;
+  // Durante la medición no: ahí se mide el modelo elegido a fondo, sin límite,
+  // sin necesidad de abrir una serie. Medir en reposo daba `lite` a 5 fps y no
+  // el modelo del selector, que es justo lo que se quería medir.
+  const limit = (estado==='serie' || testUntil) ? 0 : 5;
   const now = performance.now();
   if(limit && now-lastCall < 1000/limit){ requestAnimationFrame(loop); return; }
   lastCall = now;
 
   const t0 = performance.now();
-  const res = active.detectForVideo($('cam'), t0);
+  // Durante la medición, el modelo del selector aunque estemos en reposo.
+  const res = (testUntil ? lmWork : active).detectForVideo($('cam'), t0);
   const t1 = performance.now();
   msWin.push(t1-t0); if(msWin.length>30) msWin.shift();
   if(lastT) { fpsWin.push(1000/(t0-lastT)); if(fpsWin.length>30) fpsWin.shift(); }
@@ -295,13 +308,27 @@ function loop(){
   const fps = fpsWin.reduce((a,b)=>a+b,0)/(fpsWin.length||1);
   $('stats').textContent = `estado ${estado}   ${fps.toFixed(1)} fps   ${(msWin.reduce((a,b)=>a+b,0)/(msWin.length||1)).toFixed(0)} ms   `
     + `gate ${gateOpen?'abierto':'cerrado'}   reps ${reps.n}`;
-  if(testUntil){ testS.push(fps);
-    if(t0>testUntil){ const s=[...testS].sort((a,b)=>a-b);
-      const first=testS.slice(0,60).reduce((a,b)=>a+b,0)/60, last=testS.slice(-60).reduce((a,b)=>a+b,0)/60;
-      $('stats').textContent += `\n60s [${$('model').value}/${$('delegate').value}/${$('res').value}p]: `
-        + `media ${(testS.reduce((a,b)=>a+b,0)/testS.length).toFixed(1)}  peor10% ${s[Math.floor(s.length*.1)].toFixed(1)}  `
-        + `${first.toFixed(1)} -> ${last.toFixed(1)} (caída ${(100*(1-last/first)).toFixed(0)}%)`;
-      testUntil=0; testS=[]; } }
+  if(testUntil){
+    testS.push(fps); testMs.push(msWin[msWin.length-1]);
+    const quedan = Math.max(0, Math.ceil((testUntil-t0)/1000));
+    $('res60').textContent = `midiendo ${$('model').value}…  ${quedan} s  (${testS.length} muestras)`;
+    if(t0>testUntil){
+      const q=(a,p)=>{const b=[...a].filter(Number.isFinite).sort((x,y)=>x-y);
+        return b[Math.min(b.length-1,Math.floor(p/100*b.length))];};
+      const media=(a)=>a.reduce((x,y)=>x+y,0)/a.length;
+      const n=Math.min(60,Math.floor(testS.length/3));
+      const first=media(testS.slice(0,n)), last=media(testS.slice(-n));
+      // Los ms de inferencia son lo que se percibe como lag; los fps dicen
+      // cuánto rinde. Se muestran los dos porque no se optimizan igual.
+      $('res60').textContent =
+        `60s [${$('model').value}/${$('delegate').value}/${$('res').value}p]\n`
+        + `inferencia  ${q(testMs,50).toFixed(0)} ms mediana   ${q(testMs,95).toFixed(0)} ms p95\n`
+        + `fps  media ${media(testS).toFixed(1)}   peor10% ${q(testS,10).toFixed(1)}\n`
+        + `deriva  ${first.toFixed(1)} -> ${last.toFixed(1)} (caída ${(100*(1-last/first)).toFixed(0)}%)`;
+      // También a la consola: así se puede leer por `adb logcat -s chromium`
+      // sin depender de una foto de la pantalla.
+      console.log('[bench60] ' + $('res60').textContent.replace(/\n/g, ' | '));
+      testUntil=0; testS=[]; testMs=[]; } }
   requestAnimationFrame(loop);
 }
 

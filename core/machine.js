@@ -41,6 +41,9 @@ export class Machine {
   }
 
   step(s) {
+    // Se levanta en el cuadro en que el esfuerzo cruza el óptimo, y sólo en ese
+    // cuadro: es la señal de logro para el usuario (§13 del plan).
+    this.optimoAhora = false;
     // Schmitt sobre la visibilidad: abre alto, cierra bajo. Era el único umbral
     // de la máquina sin histéresis, y con modelos que reparten mejor la
     // confianza el gate parpadeaba y abortaba repeticiones en curso.
@@ -75,6 +78,12 @@ export class Machine {
     const track = () => {
       if (!this.cur) return;
       this.cur.max = Math.max(this.cur.max, effort);
+      // Al CRUZAR, no al cerrar la repetición: si te quedas abajo y no subes
+      // nunca, el aviso tiene que haber llegado igual.
+      if (Number.isFinite(c.optimo) && !this.cur.optimo && effort >= c.optimo) {
+        this.cur.optimo = true;
+        this.optimoAhora = true;
+      }
       if (Number.isFinite(s.torso)) {
         this.cur.minTorso = Math.min(this.cur.minTorso, s.torso);
         this.cur.maxTorso = Math.max(this.cur.maxTorso, s.torso);
@@ -113,6 +122,7 @@ export class Machine {
           if (cur.max >= c.minROM && dur >= c.minMs && dur <= c.maxMs) {
             this.reps.push({
               n: this.reps.length + 1, tStart: cur.t0, tEnd: s.t, durMs: dur, maxEffort: cur.max,
+              optimo: cur.optimo === true,
               minTorso: cur.minTorso, maxTorso: cur.maxTorso,
               maxValgus: cur.maxValgus, maxAsym: cur.maxAsym,
             });
@@ -128,7 +138,8 @@ export class Machine {
 
   tick(s, gate, effort, event) {
     return { i: s.i, t: s.t, state: this.state, effort, vis: s.vis, gate,
-             reps: this.reps.length, holdMs: this.accMs, event };
+             reps: this.reps.length, holdMs: this.accMs, event,
+             optimo: this.optimoAhora === true };
   }
 
   stepHold(s) {
@@ -143,10 +154,19 @@ export class Machine {
       if (this.state !== "SOSTIENE" && s.t - this.onSince >= c.onMs) {
         this.state = "SOSTIENE";
         this.holdT0 = this.onSince;
+        this.holdOptimo = false;
         return "sostiene:inicio";
       }
-      if (this.state === "SOSTIENE") this.accMs = this.holdSum() + (s.t - this.holdT0);
-      else this.state = "LISTO";
+      if (this.state === "SOSTIENE") {
+        this.accMs = this.holdSum() + (s.t - this.holdT0);
+        // El óptimo del sostenido es de tiempo, no de recorrido, pero se avisa
+        // igual en cuanto se cruza: es el mismo contrato que en las repeticiones.
+        const dur = s.t - this.holdT0;
+        if (Number.isFinite(c.optimoMs) && !this.holdOptimo && dur >= c.optimoMs) {
+          this.holdOptimo = true;
+          this.optimoAhora = true;
+        }
+      } else this.state = "LISTO";
     } else {
       this.onSince = NaN;
       if (Number.isNaN(this.offSince)) this.offSince = s.t;
@@ -168,7 +188,8 @@ export class Machine {
       const dur = t - this.holdT0;
       // Holds muy cortos son ruido de entrar y salir de posición, no planchas.
       if (dur >= (this.cfg.minHoldMs ?? 0)) {
-        this.holds.push({ n: this.holds.length + 1, tStart: this.holdT0, tEnd: t, durMs: dur });
+        this.holds.push({ n: this.holds.length + 1, tStart: this.holdT0, tEnd: t, durMs: dur,
+                          optimo: this.holdOptimo === true });
       } else if (dur > 0) this.discarded++;
       this.accMs = this.holdSum();
     }

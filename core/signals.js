@@ -72,6 +72,7 @@ export function computeSignals(f, w, h, exercise, forceSide) {
     i: f.i, t: f.t, ok: f.ok, vis: 0, side: /** @type {"L"|"R"} */ ("L"), visBoth: 0,
     kneeL: NaN, kneeR: NaN, knee: NaN, hipL: NaN, hipR: NaN, hip: NaN,
     torso: NaN, lean: NaN, bodyLine: NaN, bodyIncl: NaN, hipNorm: NaN, feetDy: NaN,
+    legLen: NaN, hipSpan: NaN, feetSpan: NaN,
     valgusL: NaN, valgusR: NaN, asym: NaN,
   };
   if (!f.ok || !f.lm || !f.w) return s;
@@ -113,11 +114,24 @@ export function computeSignals(f, w, h, exercise, forceSide) {
   const sHip = s.side === "L" ? P.hipL : P.hipR;
   const sKnee = s.side === "L" ? P.kneeL : P.kneeR;
   const sAnk = s.side === "L" ? P.ankleL : P.ankleR;
-  const legLen = dist(I(sHip), I(sKnee)) + dist(I(sKnee), I(sAnk));
-  s.hipNorm = legLen > 0 ? (I(sAnk).y - I(sHip).y) / legLen : NaN;
+  // Numerador y denominador se exponen por separado porque `legLen` medido
+  // cuadro a cuadro NO sirve como denominador: al flexionarte, muslo y
+  // pantorrilla se escorzan y la pierna proyectada se acorta hasta un 44%.
+  // Estando en el divisor, cancela casi todo el movimiento que se quiere medir.
+  // Medido en el gimnasio: 56% de recorrido real quedaba en 9% de señal, y las
+  // tres series de sentadilla contaron cero repeticiones de veintiuna.
+  //
+  // El denominador correcto es la pierna ESTIRADA, que `SignalStream` estima con
+  // una ventana móvil y con la que sobreescribe `hipNorm` y `feetDy`. Los
+  // valores que quedan aquí usan la pierna instantánea y sólo sirven para
+  // diagnóstico: para contar hay que pasar por `SignalStream`.
+  s.legLen = dist(I(sHip), I(sKnee)) + dist(I(sKnee), I(sAnk));
+  s.hipSpan = I(sAnk).y - I(sHip).y;
+  s.hipNorm = s.legLen > 0 ? s.hipSpan / s.legLen : NaN;
   // Diferencia de altura entre tobillos, normalizada: oscila al caminar y de
   // ahí salen los pasos del carry.
-  s.feetDy = legLen > 0 ? (I(P.ankleL).y - I(P.ankleR).y) / legLen : NaN;
+  s.feetSpan = I(P.ankleL).y - I(P.ankleR).y;
+  s.feetDy = s.legLen > 0 ? s.feetSpan / s.legLen : NaN;
 
   // Valgo: desviación x de la rodilla respecto de la recta tobillo-cadera,
   // normalizada por el ancho de cadera. Sólo tiene sentido en vista frontal.
