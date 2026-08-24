@@ -4,7 +4,8 @@ __pycache__/
 
 # Datos personales. Las sesiones grabadas traen video de quien entrena y
 # landmarks de pose, que son biométricos: nunca entran al repo. Los videos
-# crudos de laboratorio viven fuera del árbol.
+# crudos de laboratorio están en data/raw/ desde la consolidación de los repos,
+# así que el ignore de abajo es lo único que los separa de un commit.
 /data/sesiones/
 /data/raw/
 /data/anotados/
@@ -22,6 +23,12 @@ __pycache__/
 /models/*.task
 /bench/models/
 /bench/vendor/
+
+# Build de Android: regenerable con ./gradlew, y el APK son 62 MB.
+/bench/android/build/
+/bench/android/app/build/
+/bench/android/.gradle/
+/bench/android/local.properties
 
 # Certificados autofirmados para servirle HTTPS al teléfono en la LAN.
 /bench/.cert.pem

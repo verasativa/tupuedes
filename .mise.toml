@@ -1,0 +1,9 @@
+# El ~/Repositories/.mise.toml de más arriba pinea node 20 para todo lo que
+# cuelga de ahí, y acá eso no alcanza por dos lados: el CLI de Capacitor 8 exige
+# >=22, y las sondas de tools/ son .ts que node corre sin build step, lo que
+# pide 23.6+. Node 25 cubre a los dos.
+#
+# Esto NO aplica al JDK, que sí tiene techo y va fijado aparte en los scripts de
+# app/package.json.
+[tools]
+node = "25"

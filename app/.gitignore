@@ -2,6 +2,13 @@ node_modules/
 __pycache__/
 *.pyc
 
+# frontend/core/ es un artefacto de build, no una fuente. La implementación
+# única vive en ../core/ y `npm run core` la copia acá porque Capacitor mete
+# frontend/ entero en los assets de Android y necesita los archivos ahí. Cuando
+# se versionaban las dos copias, correr `npm run sync` sobrescribía en silencio
+# lo que se hubiera editado de este lado.
+/frontend/core/
+
 # OJO: frontend/vendor/ SÍ se versiona a propósito. index.html lo referencia y
 # el Dockerfile hace COPY frontend/, así que si no está en el repo el deploy
 # web queda roto. Se regenera con `npm run vendor` al subir plugins.
