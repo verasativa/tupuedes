@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tú puedes · banco de hilos</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#1a1c20; --text:#f2f2f2; --muted:#9a9ea6; --accent:#4da3ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font-family:-apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
+  #cam, #ov { position:absolute; inset:0; width:100%; height:100%; }
+  #cam { object-fit:cover; transform:scaleX(-1); }
+  #ov { transform:scaleX(-1); }
+  #gear { position:absolute; top:calc(env(safe-area-inset-top) + 10px); right:12px;
+    width:46px; height:46px; border-radius:23px; background:#0e0f1288; border:1px solid #ffffff22;
+    color:var(--muted); font-size:24px; display:flex; align-items:center; justify-content:center; }
+  #panel { position:absolute; inset:0; background:#0e0f12f2; padding:18px;
+    padding-top:calc(env(safe-area-inset-top) + 18px); display:none; flex-direction:column;
+    gap:10px; overflow:auto; }
+  #panel.on { display:flex; }
+  #panel h2 { margin:0 0 4px; font-size:1.1rem; font-weight:500; }
+  #panel label { font-size:.8rem; color:var(--muted); }
+  select, button { background:var(--panel); color:var(--text); border:1px solid #2c2f36;
+    border-radius:10px; padding:12px 14px; font:inherit; width:100%; }
+  button.go { background:var(--accent); color:#041018; font-weight:600; border:none; }
+  #stats { font:12px/1.6 ui-monospace, monospace; color:var(--muted); white-space:pre-wrap; }
+  #res60:not(:empty) { font:13px/1.7 ui-monospace, monospace; color:var(--text);
+    white-space:pre-wrap; user-select:text; background:var(--panel); border:1px solid #2c2f36;
+    border-radius:10px; padding:10px 12px; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div id="gear">&#9881;</div>
+
+<div id="panel" class="on">
+  <h2>Tú puedes · banco de hilos</h2>
+  <p style="color:var(--muted); font-size:.8rem; margin:0">
+    Mismo protocolo de 60 s que <code>bench.html</code>, con la inferencia en un
+    worker. La línea base serial está en <code>bench.html</code>: no se toca.
+  </p>
+  <label>Modelo</label>
+  <select id="model"><option value="lite">lite</option><option value="full" selected>full</option><option value="heavy">heavy</option></select>
+  <label>Delegate / resolución</label>
+  <select id="delegate"><option value="GPU" selected>GPU</option><option value="CPU">CPU</option></select>
+  <select id="res"><option value="720" selected>720p</option><option value="480">480p</option></select>
+  <label>Overlay</label>
+  <select id="extras"><option value="skel" selected>esqueleto</option><option value="none">sin overlay</option></select>
+  <!-- Por omisión a fondo, al revés que bench.html. Allá el techo de 5 fps en
+       reposo ahorra batería entre series; acá el banco existe para sentir la
+       latencia, y a 5 fps lo que se siente es el limitador, no la
+       arquitectura. La medición de 60 s corre a fondo en los dos casos. -->
+  <!-- Por omisión el apretón de manos, no el track. El track en worker es más
+       elegante —los cuadros no tocan el hilo principal— pero depende de que el
+       navegador respete `maxBufferSize`, y acá no lo respetó: la cola creció
+       hasta tumbar la pestaña por memoria. El apretón de manos no puede
+       encolar por construcción. -->
+  <label>Fuente de cuadros</label>
+  <select id="fuente">
+    <option value="apreton" selected>apretón de manos (sin cola posible)</option>
+    <option value="track">track en worker (encola)</option>
+  </select>
+  <label>Ritmo fuera de la medición</label>
+  <select id="ritmo">
+    <option value="0" selected>a fondo</option>
+    <option value="200">reposo · 5 fps</option>
+  </select>
+  <button id="start" class="go">Arrancar cámara</button>
+  <button id="test">Medir 60 s</button>
+  <button id="stop">Detener cámara</button>
+  <div id="stats">—</div>
+  <div id="res60"></div>
+</div>
+
+<script type="module">
+const $ = (i) => document.getElementById(i);
+const CONN = [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],
+              [23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+
+let worker=null, stream=null, running=false, viaTrack=false;
+let perro=0, ultimaEtapa='—', delegateReal=null;
+let libre=true;   // apretón de manos: ¿el worker está listo para otro cuadro?
+let pts=null, fpsWin=[], msWin=[], lastT=0;
+let testUntil=0, testS=[], testMs=[];
+
+// --- Estadística: calcada de bench.html, incluso donde no es la que uno
+// elegiría de cero. Comparar sólo significa algo si los dos lados calculan
+// igual. Ver bench/android/Medicion.kt, que hace lo mismo del lado nativo.
+const q=(a,p)=>{const b=[...a].filter(Number.isFinite).sort((x,y)=>x-y);
+  return b[Math.min(b.length-1, Math.floor(p/100*b.length))];};
+const media=(a)=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+
+// Se captura apenas vuelve el resultado anterior, no en el próximo rAF:
+// esperar el vsync metía hasta 16 ms muertos por cuadro, que en el informe de
+// 60 s aparecerían como fps peores sin que nada real fuera más lento.
+async function pedirCuadro(){
+  if(!running || !libre || viaTrack) return;
+  const cam = $('cam');
+  if(!cam.videoWidth){ setTimeout(pedirCuadro, 50); return; }
+  libre = false;
+  try {
+    const bmp = await createImageBitmap(cam);
+    worker.postMessage({ tipo:'bitmap', bitmap:bmp }, [bmp]);
+  } catch { libre = true; setTimeout(pedirCuadro, 50); }
+}
+
+const etapa = (msg) => { ultimaEtapa = msg; $('stats').textContent = msg; };
+function fallo(msg){
+  $('stats').textContent = 'ERROR ' + msg;
+  $('start').textContent = 'Arrancar cámara';
+  $('panel').classList.add('on');
+}
+
+function alCuadro({ t0, ms, pts: p }) {
+  libre = true;   // volvió el resultado: recién ahora se puede mandar otro
+  pedirCuadro();
+  pts = p;
+  msWin.push(ms); if(msWin.length>30) msWin.shift();
+  if(lastT){ fpsWin.push(1000/(t0-lastT)); if(fpsWin.length>30) fpsWin.shift(); }
+  lastT = t0;
+
+  const fps = media(fpsWin);
+  // El estado del <video> va en la línea de stats para poder distinguir dos
+  // fallas que se ven igual —pantalla negra— y se arreglan distinto: si
+  // videoWidth es 0 el elemento nunca recibió datos (problema de track o de
+  // play); si trae 1280x720 y readyState 4, tiene los cuadros y lo que falla
+  // es que no se están pintando, o sea contención.
+  const cam = $('cam');
+  $('stats').textContent = `worker  ${fps.toFixed(1)} fps   ${media(msWin).toFixed(0)} ms   `
+    + `${viaTrack ? 'track en worker' : 'bitmap desde main'}\n`
+    + `video ${cam.videoWidth}x${cam.videoHeight}  readyState ${cam.readyState}  `
+    + `pausado ${cam.paused}  track ${stream?.getVideoTracks()[0]?.readyState ?? '—'}`;
+
+  if(testUntil){
+    testS.push(fps); testMs.push(ms);
+    if(t0>testUntil) cerrarMedicion();
+    else $('res60').textContent = `midiendo…  ${Math.max(0,Math.ceil((testUntil-t0)/1000))} s  (${testS.length} muestras)`;
+  }
+}
+
+function cerrarMedicion(){
+  const n = Math.min(60, Math.floor(testS.length/3)) || 1;
+  const first = media(testS.slice(0,n)), last = media(testS.slice(-n));
+  const txt = `60s [${$('model').value}/${delegateReal ?? $('delegate').value}/${$('res').value}p · worker]\n`
+    + `inferencia  ${q(testMs,50).toFixed(0)} ms mediana   ${q(testMs,95).toFixed(0)} ms p95\n`
+    + `fps  media ${media(testS).toFixed(1)}   peor10% ${q(testS,10).toFixed(1)}\n`
+    + `deriva  ${first.toFixed(1)} -> ${last.toFixed(1)} (caída ${(100*(1-last/first)).toFixed(0)}%)`;
+  $('res60').textContent = txt;
+  console.log('[bench60] ' + txt.replace(/\n/g,' | '));
+  testUntil=0; testS=[]; testMs=[];
+  worker.postMessage({ tipo:'ritmo', limiteMs:+$('ritmo').value });
+  $('panel').classList.add('on');
+}
+
+// El pintado va en su propio rAF, desacoplado de la inferencia: ese desacople
+// es justamente lo que se está probando. Repinta a 60 fps con el último
+// resultado disponible, aunque los landmarks lleguen a 18.
+function pintar(){
+  if(!running) return;
+  const ov=$('ov'), c=ov.getContext('2d');
+  c.clearRect(0,0,ov.width,ov.height);
+  if(pts && $('extras').value!=='none'){
+    c.lineWidth=3; c.strokeStyle='rgba(154,158,166,.5)';
+    for(const [a,b] of CONN){ c.beginPath();
+      c.moveTo(pts[a][0]*ov.width, pts[a][1]*ov.height);
+      c.lineTo(pts[b][0]*ov.width, pts[b][1]*ov.height); c.stroke(); }
+  }
+  requestAnimationFrame(pintar);
+}
+
+async function start(){
+  const want = $('res').value==='720' ? {width:1280,height:720} : {width:854,height:480};
+  etapa('pidiendo cámara…');
+  stream = await navigator.mediaDevices.getUserMedia({
+    video:{ facingMode:'user', ...want, frameRate:{ideal:30} }, audio:false });
+  etapa('cámara lista, arrancando worker…');
+  // El preview NO se espera. En el camino bueno el worker consume su propio
+  // track y el <video> es puramente cosmético, así que un play() que falle o
+  // se cuelgue —y en este teléfono se colgaba— no tiene por qué llevarse
+  // puesta la medición.
+  $('cam').srcObject = stream;
+  $('cam').play().catch((e) => etapa('aviso: preview sin arrancar (' + e.message + ')'));
+
+  const via = stream.getVideoTracks()[0].getSettings();
+  $('ov').width = via.width || 1280; $('ov').height = via.height || 720;
+
+  worker?.terminate();
+  worker = new Worker('./inferencia.worker.mjs', { type:'module' });
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if(m.tipo==='listo'){ clearTimeout(perro); delegateReal = m.delegate; arrancarFuente(m.soportaTrack); }
+    else if(m.tipo==='cuadro') alCuadro(m);
+    else if(m.tipo==='descartado'){ libre = true; setTimeout(pedirCuadro, 0); }
+    else if(m.tipo==='etapa') etapa(m.msg);
+    else if(m.tipo==='aviso') etapa('AVISO: ' + m.msg);
+    else if(m.tipo==='error'){ clearTimeout(perro); fallo(`worker [${m.fase}]: ${m.msg}`); }
+  };
+  worker.onerror = (e) => { clearTimeout(perro); fallo('worker: ' + (e.message || 'no cargó el módulo')); };
+  worker.postMessage({ tipo:'init', modelo:$('model').value, delegate:$('delegate').value });
+
+  // Sin esto, cualquier falla silenciosa deja el botón en "cargando…" para
+  // siempre y no hay forma de saber en qué etapa se quedó.
+  perro = setTimeout(() => fallo(`sin respuesta del worker tras 20 s (última etapa: ${ultimaEtapa})`), 20000);
+}
+
+function arrancarFuente(soportaTrack){
+  running = true; requestAnimationFrame(pintar);
+  if(soportaTrack && $('fuente').value === 'track'){
+    // El camino bueno: el worker se queda con su propio track y los cuadros de
+    // cámara no tocan nunca el hilo principal. Se clona para que el <video>
+    // conserve el suyo; el clon comparte la misma fuente, no abre otra cámara.
+    viaTrack = true;
+    const t = stream.getVideoTracks()[0].clone();
+    worker.postMessage({ tipo:'track', track:t }, [t]);
+  } else {
+    // Apretón de manos: no se manda un cuadro nuevo hasta que volvió el
+    // resultado del anterior. Como mucho hay UN cuadro en vuelo, así que no
+    // existe cola donde acumular y la latencia queda acotada a un cuadro más
+    // una inferencia, pase lo que pase con la velocidad de la cámara.
+    //
+    // `createImageBitmap` vuelve a poner trabajo en el hilo principal, pero es
+    // asíncrono y del lado de GPU: no lo bloquea 51 ms, que era el problema
+    // original. Se paga eso a cambio de que no se pueda encolar.
+    viaTrack = false;
+    pedirCuadro();
+  }
+  worker.postMessage({ tipo:'ritmo', limiteMs:+$('ritmo').value });
+  $('start').textContent='Reiniciar cámara';
+  $('panel').classList.remove('on');
+}
+
+$('ritmo').onchange = () => worker?.postMessage({ tipo:'ritmo', limiteMs:+$('ritmo').value });
+$('gear').onclick = () => $('panel').classList.toggle('on');
+$('panel').onclick = (e) => { if(e.target.id==='panel') $('panel').classList.remove('on'); };
+$('start').onclick = async () => {
+  try { $('start').textContent='cargando…'; await start(); }
+  catch(e){ $('stats').textContent='ERROR '+e.message; $('start').textContent='Arrancar cámara'; } };
+$('test').onclick = () => {
+  if(!running){ $('stats').textContent='arrancá la cámara primero'; return; }
+  worker.postMessage({ tipo:'ritmo', limiteMs:0 });   // sin techo durante la medición
+  testUntil = performance.now()+60000; testS=[]; testMs=[]; lastT=0; fpsWin=[];
+  $('panel').classList.remove('on'); };
+$('stop').onclick = () => {
+  running=false; stream?.getTracks().forEach(t=>t.stop()); worker?.terminate(); worker=null;
+  $('stats').textContent='cámara detenida'; $('start').textContent='Arrancar cámara';
+  $('panel').classList.add('on'); };
+</script>
+</body>
+</html>

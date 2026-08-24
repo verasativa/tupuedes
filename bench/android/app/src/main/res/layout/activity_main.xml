@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+  <androidx.camera.view.PreviewView
+      android:id="@+id/preview"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:visibility="invisible" />
+
+  <com.verasativa.tupuedes.bench.Esqueleto
+      android:id="@+id/overlay"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent" />
+
+  <!-- El panel vive encima de la cámara y arranca abierto, igual que en
+       bench.html: sin él no hay forma de elegir qué se va a medir. -->
+  <ScrollView
+      android:id="@+id/panel"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:background="#f20e0f12"
+      android:padding="18dp"
+      android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+      <TextView
+          android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:text="@string/app_name" android:textColor="@color/text"
+          android:textSize="18sp" android:paddingBottom="10dp" />
+
+      <TextView style="@style/Etiqueta" android:text="Modelo" />
+      <Spinner android:id="@+id/spModelo" style="@style/Selector" />
+
+      <TextView style="@style/Etiqueta" android:text="Delegate" />
+      <Spinner android:id="@+id/spDelegate" style="@style/Selector" />
+
+      <TextView style="@style/Etiqueta" android:text="Resolución" />
+      <Spinner android:id="@+id/spRes" style="@style/Selector" />
+
+      <TextView style="@style/Etiqueta" android:text="Overlay" />
+      <Spinner android:id="@+id/spOverlay" style="@style/Selector" />
+
+      <Button android:id="@+id/btArrancar" style="@style/Boton"
+          android:text="Arrancar cámara"
+          android:backgroundTint="@color/accent" android:textColor="#041018" />
+      <Button android:id="@+id/btMedir" style="@style/Boton" android:text="Medir 60 s" />
+      <Button android:id="@+id/btDetener" style="@style/Boton" android:text="Detener cámara" />
+
+      <TextView android:id="@+id/stats"
+          android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:paddingTop="10dp" android:textColor="@color/muted"
+          android:textSize="12sp" android:fontFamily="monospace" android:text="—" />
+
+      <!-- Aparte de stats, que se reescribe cada cuadro, y seleccionable:
+           leer el resultado de una foto de la pantalla es innecesariamente
+           penca (misma razón que en bench.html). -->
+      <TextView android:id="@+id/res60"
+          android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:layout_marginTop="10dp" android:padding="12dp"
+          android:background="@color/panel" android:textColor="@color/text"
+          android:textSize="13sp" android:fontFamily="monospace"
+          android:textIsSelectable="true" android:visibility="gone" />
+    </LinearLayout>
+  </ScrollView>
+
+  <!-- Reabre el panel cuando la cámara está corriendo. -->
+  <Button android:id="@+id/btPanel"
+      android:layout_width="wrap_content" android:layout_height="wrap_content"
+      android:layout_gravity="top|end" android:layout_margin="12dp"
+      android:text="⚙" android:textSize="20sp"
+      android:backgroundTint="@color/panel" android:textColor="@color/muted" />
+</FrameLayout>
