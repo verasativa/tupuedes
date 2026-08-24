@@ -142,6 +142,150 @@ select {
 .dot-yellow { background: var(--yellow); }
 .dot-red { background: var(--red); }
 
+/* Lista de ajustes. Mismo lenguaje que las tiles del home pero en una fila:
+   son destinos, no módulos, y no necesitan icono para distinguirse. */
+.menu { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.menu-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 12px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid #2c2f36;
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 0;
+  color: var(--text);
+}
+/* El galón de "acá se entra", en la misma columna para las dos filas. */
+.menu-row::after {
+  content: "\203A";
+  grid-column: 2;
+  grid-row: 1 / 3;
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.menu-name { font-size: 1.05rem; font-weight: 600; align-self: end; }
+.menu-sub { font-size: 0.85rem; color: var(--muted); font-weight: 400; align-self: start; }
+
+/* --- historial de sesiones ---
+   Misma tarjeta para las dos clases: lo que cambia es el detalle de la
+   derecha, porque cardio y reps miden cosas distintas. La etiqueta de arriba
+   a la izquierda es lo que las distingue de un vistazo. */
+.session-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  background: var(--panel);
+  border: 1px solid #2c2f36;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.session-head { grid-column: 1; display: flex; align-items: center; gap: 8px; }
+.session-tipo {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.session-tipo.es-cardio { background: #12303f; color: var(--accent); }
+.session-tipo.es-reps { background: #14311d; color: var(--green); }
+.session-fecha { font-size: 0.85rem; color: var(--muted); }
+.session-detalle {
+  grid-column: 1;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+.session-aviso { grid-column: 1 / 3; font-size: 0.8rem; color: var(--yellow); }
+.session-borrar {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  font-size: 0.85rem;
+  padding: 8px 10px;
+  color: var(--muted);
+}
+
+/* --- barra superior ---------------------------------------------------
+   Una sola, dibujada por nav.js. Reemplaza los cuatro "← Módulos" que cada
+   pantalla traía escritos a mano, y le da salida visible al entrenamiento,
+   que no tenía ninguna.
+
+   Va fija y no dentro de la pantalla: las pantallas hacen scroll y el ‹ tiene
+   que seguir ahí. El padding superior de .screen se recalcula abajo. */
+#appbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(env(safe-area-inset-top) + 6px) 10px 6px;
+  background: #0e0f12f2;
+  border-bottom: 1px solid #2c2f36;
+}
+#appbar[hidden] { display: none; }
+
+.appbar-back {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 2rem;
+  line-height: 1;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 0 4px;
+  border-radius: 22px;
+}
+
+#appbar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* El chip dice dos cosas a la vez: si hay banda y a cuánto vas. Apagado y sin
+   número cuando no hay: que se vea que existe la opción es justo el punto. */
+.appbar-hr {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid #2c2f36;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.appbar-hr[hidden] { display: none; }
+.appbar-hr.on { color: var(--red); border-color: #43272a; }
+.appbar-hr .ico { font-size: 0.95rem; line-height: 1; }
+
+/* Con barra el contenido arranca más abajo. Sólo el padding superior: el
+   lateral lo siguen mandando .screen y #screen-main. */
+body.has-bar .screen {
+  padding-top: calc(env(safe-area-inset-top) + 60px);
+}
+
 /* --- pantalla principal --- */
 
 .top-bar {
@@ -315,12 +459,13 @@ select {
   box-shadow: 0 0 0 2px rgba(77, 163, 255, 0.55);
 }
 
+/* Sin transition: el ancho la maneja el rAF de app.js. Con las dos cosas el
+   suavizado se apilaba y la barra quedaba arrastrándose detrás del número. */
 .sp-fill {
   height: 100%;
   width: 0;
   background: var(--green);
   border-radius: 4px;
-  transition: width 0.4s linear;
 }
 
 /* En recuperación el push ya está completo: el segmento va lleno pero en azul,
@@ -332,7 +477,7 @@ select {
    sudando. Tabular para que no baile al cambiar de decimal. */
 .progress-pct {
   text-align: center;
-  font-size: 1rem;
+  font-size: 3rem;
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -472,6 +617,21 @@ select {
 @keyframes r-fired { 0% { transform: translateY(-50%) scale(1); opacity: 1; }
   25% { transform: translateY(-50%) scale(1.18); opacity: 1; }
   100% { transform: translateY(-50%) scale(1.05); opacity: 0; } }
+
+/* El diamante de logro. Más grande que el gesto (30vh contra 26) y con un
+   golpe más seco: aparece de golpe, crece y se va. No se queda en pantalla
+   porque no es un estado, es un aviso — el estado ya lo lleva la barra. */
+#r-logro { position: absolute; top: 50%; left: 0; right: 0; display: none;
+  transform: translateY(-50%); pointer-events: none;
+  text-align: center; font-size: 26vh; line-height: 1;
+  filter: drop-shadow(0 2px 24px rgba(0,0,0,.85)); }
+#r-logro.on { display: block; animation: r-logro .8s cubic-bezier(.2,.9,.3,1) forwards; }
+@keyframes r-logro {
+  0%   { transform: translateY(-50%) scale(.4) rotate(-12deg); opacity: 0; }
+  22%  { transform: translateY(-50%) scale(1.15) rotate(0deg); opacity: 1; }
+  45%  { transform: translateY(-50%) scale(1); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1.3); opacity: 0; }
+}
 
 /* Una forma, no una frase: "te falta cuerpo" no se lee a 3 m, una flecha sí. */
 #r-warn { position: absolute; top: 44%; left: 10%; right: 10%; background: var(--red);

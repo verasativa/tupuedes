@@ -8,6 +8,19 @@
 </head>
 <body>
 
+  <!-- La barra es de la app, no de cada pantalla: antes cada una traía su
+       propio "← Módulos" escrito a mano y el entrenamiento no traía ninguno.
+       nav.js la rellena y la esconde en el home y en reps, que van a pantalla
+       completa. El chip de pulso vive acá porque la banda sobrevive a los
+       módulos: en reps también quieres saber si está grabando. -->
+  <header id="appbar" hidden>
+    <button id="appbar-back" class="appbar-back" aria-label="Volver">&#8249;</button>
+    <h1 id="appbar-title"></h1>
+    <button id="appbar-hr" class="appbar-hr" hidden>
+      <span class="ico" aria-hidden="true">&#9829;</span><span id="appbar-hr-bpm">--</span>
+    </button>
+  </header>
+
   <!-- Pantalla 0: los módulos. Cardio existe; reps es visión por computador;
        trails todavía no. -->
   <section id="screen-home" class="screen active">
@@ -37,14 +50,36 @@
     <p class="hint" id="hr-status" hidden></p>
   </section>
 
+  <!-- Ajustes: un destino, no el primer paso del asistente de cardio.
+       Antes la tile de Ajustes abría el formulario de perfil, cuyo botón decía
+       "Siguiente" y llevaba a la configuración de entrenamiento: entrar a
+       cambiarte el peso te dejaba en "Cantidad de series". -->
+  <section id="screen-settings" class="screen">
+    <div class="menu">
+      <button class="menu-row" id="set-profile">
+        <span class="menu-name">Mis datos</span>
+        <span class="menu-sub">nombre, peso, perfil hormonal</span>
+      </button>
+      <button class="menu-row" id="set-sensor">
+        <span class="menu-name">Sensor</span>
+        <span class="menu-sub" id="set-sensor-sub">banda de pulso</span>
+      </button>
+      <button class="menu-row" id="set-sessions">
+        <span class="menu-name">Sesiones</span>
+        <span class="menu-sub" id="set-sessions-sub">historial y espacio</span>
+      </button>
+      <button class="menu-row" id="set-reps">
+        <span class="menu-name">Reps · avanzado</span>
+        <span class="menu-sub">modelo, resolución y overlay</span>
+      </button>
+    </div>
+  </section>
+
   <!-- Pantalla 1: perfil.
        Solo el nombre es obligatorio. Todo lo demás alimenta la estimación de
        calorías, que simplemente no se muestra si falta. Nadie queda trabado
        en esta pantalla por no querer declarar su peso. -->
   <section id="screen-profile" class="screen">
-    <button class="link-btn btn-home">&#8592; Módulos</button>
-    <h1 id="profile-title">Ajustes</h1>
-
     <label for="input-name">¿Cómo te llamas?</label>
     <input type="text" id="input-name" placeholder="Tu nombre" autocomplete="off" />
 
@@ -103,9 +138,6 @@
 
   <!-- Pantalla 2: configuración -->
   <section id="screen-config" class="screen">
-    <button class="link-btn btn-home">&#8592; Módulos</button>
-    <h1>Configura tu entrenamiento</h1>
-
     <label for="input-series">Cantidad de series</label>
     <input type="number" id="input-series" value="6" min="1" max="30" />
 
@@ -129,14 +161,12 @@
     </div>
     <p class="hint">El verde arranca en el primer valor, el amarillo (zona de trabajo) en el segundo, y pasarte del tercero dispara la alerta.</p>
 
-    <button id="btn-config-next">Conectar sensor</button>
+    <button id="btn-config-next">Empezar entrenamiento</button>
     <button id="btn-edit-profile" class="link-btn">Editar mis datos</button>
   </section>
 
   <!-- Pantalla 3: conexión bluetooth -->
   <section id="screen-connect" class="screen">
-    <button class="link-btn btn-home">&#8592; Módulos</button>
-    <h1>Conecta tu sensor BPM</h1>
     <p id="connect-status" class="hint">Presiona el botón y elige tu sensor en la lista.</p>
     <button id="btn-connect">🔗 Conectar por Bluetooth</button>
     <button id="btn-start" disabled>Empezar entrenamiento</button>
@@ -182,7 +212,7 @@
 
     <!-- Un segmento por serie: llenas las completadas, parcial la actual. -->
     <div id="series-progress" class="series-progress"></div>
-    <div id="progress-pct" class="progress-pct">0.0%</div>
+    <div id="progress-pct" class="progress-pct">0.00%</div>
 
     <!-- Solo aparece en las pausas, nunca durante el push: es el único rato en
          que puedes mirar la consola y escribir. Se puede dejar en blanco. -->
@@ -199,11 +229,26 @@
 
   <!-- Pantalla 5: resumen -->
   <section id="screen-summary" class="screen">
-    <button class="link-btn btn-home">&#8592; Módulos</button>
     <h1>¡Listo, <span id="summary-name"></span>!</h1>
     <p id="summary-total" class="hint"></p>
     <div id="summary-series"></div>
     <div id="summary-metrics"></div>
+
+    <button id="btn-restart">Nuevo entrenamiento</button>
+    <button id="btn-summary-sessions" class="link-btn">Ver todas las sesiones</button>
+  </section>
+
+  <!-- Las dos clases de sesión en una sola lista. Antes cardio guardaba en el
+       almacenamiento del navegador y reps en archivos, y no había ninguna
+       pantalla que mostrara ni lo uno ni lo otro: la única forma de ver algo
+       era "Exportar historial", colgado al final del resumen de cardio. -->
+  <section id="screen-sessions" class="screen">
+    <p class="hint" id="sessions-usage">Calculando…</p>
+    <div id="sessions-list"></div>
+    <p class="hint" id="sessions-empty" hidden>
+      Todavía no hay sesiones guardadas. Aparecen acá apenas termines un
+      entrenamiento de cardio o una tanda de reps.
+    </p>
 
     <label class="check-row">
       <input type="checkbox" id="chk-export-profile" checked />
@@ -214,10 +259,17 @@
       tu año de nacimiento, peso y perfil hormonal; sin marcar van solo las
       curvas de pulso y los resúmenes por serie.
     </p>
-
     <p id="export-status" class="hint"></p>
     <button id="btn-export">⬇ Exportar historial (JSON)</button>
-    <button id="btn-restart">Nuevo entrenamiento</button>
+  </section>
+
+  <!-- Reps guardaba a ciegas: la confirmación de cada serie duraba seis
+       segundos y al salir el resultado se iba a console.log. -->
+  <section id="screen-reps-summary" class="screen">
+    <h1>Sesión guardada</h1>
+    <div id="reps-summary-metrics"></div>
+    <p class="hint" id="reps-summary-note"></p>
+    <button id="btn-reps-sessions" class="link-btn">Ver todas las sesiones</button>
   </section>
 
   <!-- Runtime de Capacitor + plugins (builds IIFE, copiados por `npm run vendor`).
@@ -227,6 +279,7 @@
   <!-- El IIFE de filesystem espera un global llamado `synapse`, pero el UMD lo
        publica como `outsystemsSynapse`. Alias en vez de meter un bundler. -->
   <script>var synapse = window.outsystemsSynapse;</script>
+  <script src="vendor/app.js"></script>
   <script src="vendor/bluetooth-le.js"></script>
   <script src="vendor/keep-awake.js"></script>
   <script src="vendor/filesystem.js"></script>
@@ -245,6 +298,11 @@
       <polygon id="r-gline" points="" fill="none" stroke-width="5" stroke-linejoin="round"/>
       <polygon id="r-gfill" points="" clip-path="url(#r-clip)"/>
     </svg></div>
+    <!-- Señal de logro al cruzar el óptimo (§7, §13 del plan). El pulso de
+         repetición dice "conté una"; esto dice "llegaste". El emoji trae su
+         propio color y volumen, que además pega con el estilo del launcher
+         (§12: iconos con volumen, no de línea plana). -->
+    <div id="r-logro">&#128142;</div>
     <div id="r-warn"><div class="ico">&#8593;</div><div class="txt">atrás</div></div>
     <div id="r-hint">toca el engranaje para partir</div>
     <div id="r-gear">&#9881;</div>
@@ -258,21 +316,18 @@
         <option value="hipthrust">Hip thrust</option>
         <option value="carry">Suitcase carry</option>
       </select>
-      <label for="r-model">Modelo durante la serie</label>
-      <select id="r-model"><option value="lite">lite</option><option value="heavy" selected>heavy</option></select>
-      <label for="r-res">Resolución</label>
-      <select id="r-res"><option value="480">480p</option><option value="720" selected>720p</option></select>
       <label for="r-depth">Profundidad objetivo</label>
       <select id="r-depth">
         <option value="suave">Suave</option>
         <option value="normal" selected>Normal</option>
         <option value="profunda">Profunda</option>
       </select>
-      <label for="r-extras">Overlay</label>
-      <select id="r-extras">
-        <option value="skel">esqueleto</option>
-        <option value="both">esqueleto y barra</option>
-        <option value="none">sin overlay</option>
+      <label for="r-hold">Objetivo de sostenido</label>
+      <select id="r-hold">
+        <option value="30">30 s</option>
+        <option value="45" selected>45 s</option>
+        <option value="60">60 s</option>
+        <option value="90">90 s</option>
       </select>
       <button id="r-start">Arrancar cámara</button>
       <button id="r-stop" class="link-btn">Detener cámara</button>
@@ -281,8 +336,47 @@
     </div>
   </section>
 
+  <!-- Lo que no se toca en cada sesión. Vivía en el panel de la cámara, que es
+       lo que abres con el engranaje entre serie y serie: ahí compite con lo
+       único que de verdad cambias, que es el ejercicio. -->
+  <section id="screen-reps-advanced" class="screen">
+    <label for="r-model">Modelo durante la serie</label>
+    <select id="r-model">
+      <option value="lite">lite</option>
+      <option value="full" selected>full</option>
+      <option value="heavy">heavy</option>
+    </select>
+    <p class="hint">
+      El pesado cuenta mejor y gasta más. A 10 fps sobra para contar: una
+      repetición dura 2 o 3 segundos. Medido en este teléfono, heavy tarda
+      95 ms por cuadro y full 51.
+      <br><br>
+      Se pasó a full por la latencia, no por el gasto: con heavy en sesión
+      completa el esqueleto en pantalla tiene 203 ms de edad media y 275 en el
+      peor caso, medido sobre catorce series reales. No puedes dibujar una
+      inferencia antes de tenerla, así que la única palanca grande es el
+      modelo. Falta comprobar que full cuente igual de bien.
+    </p>
+
+
+    <label for="r-res">Resolución</label>
+    <select id="r-res">
+      <option value="480">480p</option>
+      <option value="720" selected>720p</option>
+    </select>
+
+    <label for="r-extras">Overlay</label>
+    <select id="r-extras">
+      <option value="skel">esqueleto</option>
+      <option value="both">esqueleto y barra</option>
+      <option value="none">sin overlay</option>
+    </select>
+    <p class="hint">Se aplica al arrancar la cámara la próxima vez.</p>
+  </section>
+
   <script src="vendor/share.js"></script>
 
+  <script src="nav.js"></script>
   <script src="platform.js"></script>
   <script src="hr.js"></script>
   <script src="recorder.js"></script>
