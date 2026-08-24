@@ -23,6 +23,7 @@ __pycache__/
 /models/*.task
 /bench/models/
 /bench/vendor/
+/app/frontend/models/
 
 # Build de Android: regenerable con ./gradlew, y el APK son 62 MB.
 /bench/android/build/
