@@ -1,44 +1,172 @@
 # Tú puedes
 
-Conteo, cronometraje y evaluación de forma en ejercicios de fuerza, por visión
-por computador. El objetivo es que corra entero en el teléfono: sin nube, sin
-cuentas de usuario y sin que el video salga del dispositivo.
+**It means "you can." That's the name, and that's the entire job description.**
 
-Ejercicios en alcance: **plancha** (cronómetro), **sentadilla** (conteo + forma)
-y **hip thrust** (conteo + forma, hoy bloqueado — ver `PLAN.md` §8.1).
+This started as rehab equipment. After a major injury, the hard part was never
+the training plan — it was believing the plan was survivable. Anyone can write
+you a program. Almost nothing helps you believe you'll reach the end of it.
 
-Fuera de alcance para siempre: cualquier cosa que suene a diagnóstico,
-rehabilitación o consejo médico.
+Here is the change, measured on the only subject available at the time:
 
-## Estado
+> I used to believe I'd finish the workout at 95% of the way through it.
+> Now I believe it at 5%.
 
-Esto **todavía no es una app**. Lo que hay en el repo es:
+That is not a small improvement to a fitness tracker. It's a different product.
+Most training apps are built to tell you what you did. This one is built to tell
+you — early, and continuously — that you're going to make it.
 
-- `core/` — señales y máquinas de estado, en JavaScript con tipos en JSDoc.
-  Una sola implementación, pensada para correr igual en Node y en un WebView.
-- `lab/` + `tools/` — laboratorio offline: extracción de landmarks sobre video
-  grabado, evaluación y render anotado. Es donde se decide si un umbral sirve.
-- `bench/bench.html` — prototipo de UI, servible al teléfono para probar la
-  captura en vivo.
+<!-- ────────────────────────────────────────────────────────────────────────
+     PENDIENTE: el clip va en docs/imgs/tupuedes-reps-loop.gif
 
-No hay proyecto Android todavía. `PLAN.md` es el documento de trabajo y explica
-en detalle qué se midió, qué se descartó y por qué.
+     El GIF que hay hoy sale de la sesión del 19-08, que se grabó con el bug de
+     §12 del PLAN: 379 cuadros de video contra 710 de landmarks. El esqueleto
+     termina ~1 s detrás del cuerpo y se nota. NO publicar así.
+    
+     Se rehace con material grabado después del cambio de `videoT` en
+     app/frontend/recorder.js, que registra el instante de cada cuadro.
+     ──────────────────────────────────────────────────────────────────────── -->
 
-## Requisitos
+> **⚠ Hero clip pending — do not publish this file yet.**
+> A real set, real gym, counted on the phone. See the comment above.
 
-- **Node 23.6+** — corre los `.ts` de `tools/` directamente, sin build step.
-- **Python 3.11+** con `mediapipe` y `opencv-python`.
-- **ffmpeg**, para normalizar y anotar video.
+## cardio — how hard, right now
+
+<p align="center">
+  <img src="docs/imgs/screenshoot-cardio.jpg" width="280"
+       alt="Pantalla de cardio: dial analógico marcando 161 bpm, serie 2 de 6, y una barra de progreso de la sesión en 26.9%.">
+</p>
+
+Two things, and the screen is built so that neither can be missed from across
+the room, mid-set, out of breath, without your glasses.
+
+**How hard you're going right now** — the dial, which is most of the screen.
+Not a number you have to interpret: a needle, a colour, and a zone.
+
+**How far into the session you are** — the six segments underneath, one per set,
+and the percentage. That second one is the whole trick. A workout you are 26.9%
+through is a workout with a visible end, and a visible end is what turns "I hope
+I survive this" into "I'm going to finish this." That's the 5%.
+
+There is no history, no chart, no menu. Nothing on that screen invites you to
+look away from those two things.
+
+**A heart rate strap is required.** Not "supported" — required. We are not going
+to infer your effort from your wrist and then dress the inference up as a
+number. If the app is going to tell you that you can, the evidence had better be
+real.
+
+## reps — counting, so that you don't
+
+Experimental, and said plainly: this is out at the edge of what computer vision
+can do at this scale — one phone, one tripod, three metres away, nothing sent
+anywhere. Form checks are not ready. The counters are.
+
+Counting sounds like the least valuable thing an app could do for you. It's the
+opposite. Counting to eight is the only part of a set your body isn't doing —
+and it's the part that takes your head away from the parts that matter: depth,
+bar path, whether that knee is tracking. Hand the counting to the phone and what
+you get back isn't a number. It's your attention.
+
+The second thing it does is quieter. It keeps the set: every rep, timed, and —
+if you're wearing the strap — lined up against your heart rate, frame by frame.
+The analysis tools don't exist yet. The data starts accumulating now, which is
+the only order those two things can happen in.
+
+For reps the strap is recommended rather than required. Without it you get a
+count. With it you get a count that knows what it cost you.
+
+## It never leaves your phone
+
+No cloud. No account. No sign-up. The video doesn't go anywhere, because there
+is nowhere for it to go.
+
+Pose landmarks are biometric data: they reconstruct your silhouette and your
+gait. They are treated exactly like the video — see
+[Data and privacy](#data-and-privacy).
+
+## Where this actually is
+
+| | |
+|---|---|
+| **Works** | Heart rate and session effort. Squat counting — 20 of 21 reps in the first real gym session. Plank timing — 6 of 6 holds. |
+| **Doesn't yet** | Hip thrust: MediaPipe takes the squat rack for the leg, so the signal is measuring a different object. Every form check: specified, not implemented. |
+| **Never will** | Anything that sounds like diagnosis, rehabilitation advice, or medicine. |
+
+That list is short on purpose, and honest on purpose. An app whose entire premise
+is *you can* has no business lying to you about anything else. The engineering,
+including everything that didn't work, is in [PLAN.md](PLAN.md).
+
+---
+
+# For developers
+
+## TODO:
+
+- Autovesion by date
+- Display version on run screen
+- Add an about page on settings
+- On reps module, we need a "new" exercise for recording new routines. User can add a name for the exercise, use start and end gestures, see the pose inferences. Obviously, no counts.
+
+## What's in this repo
+
+The app and the offline lab live together, because the only thing that couples
+them is `core/` and keeping that in two repos meant keeping it in two places.
+
+```
+core/     signals and state machines. ONE implementation, shared.
+app/      the app itself — Capacitor, WebView + Android.
+lab/      offline pipeline, Python: normalize, extract, render.
+tools/    diagnostic probes, Node. Each answers exactly one question.
+bench/    measurement rigs — web, threaded, and native Kotlin.
+data/     recordings and derivatives. Never committed.
+models/   MediaPipe .task files. Never committed.
+```
+
+**`core/` runs unmodified in both places** — Node in the lab, WebView in the app.
+That's what makes the lab's verdict and the phone's verdict the same verdict.
+
+> **Don't edit `app/frontend/core/`.** It's a build artifact. Capacitor bundles
+> `frontend/` wholesale into the Android assets, so the files have to physically
+> exist there, and `npm run core` copies them in from `core/`. It's gitignored,
+> and anything you write there is gone on the next sync. Edit `core/`.
+
+## What breaks first
+
+Two traps, both of which have cost real time:
+
+**Node.** `~/Repositories/.mise.toml` pins node 20 for everything beneath it.
+The Capacitor CLI requires >=22 and dies with `The Capacitor CLI requires
+NodeJS >=22.0.0` before doing anything; the probes in `tools/` are `.ts` that
+node runs with no build step, which needs 23.6+. This repo's own `.mise.toml`
+pins 25 and wins. If mise's directory hook doesn't fire — a script, a one-shot
+shell — use `mise exec -- <command>`.
+
+**The JDK.** Node has a floor, the JDK has a ceiling. `JAVA_HOME` is pinned to
+21 inside the `app/package.json` scripts, not left to whatever `java` resolves
+to.
+
+## Running the app
+
+```bash
+cd app && npm install && npm run android:install
+```
+
+That syncs the web assets, copies `core/` in, builds the APK and installs it
+over adb. `app/NOTES.md` has the rest: the backend, serving the frontend to a
+browser, and the design reasoning behind cardio.
+
+## Running the lab
+
+**Requirements** — Node 25 (pinned by `.mise.toml`), Python 3.11+, and ffmpeg
+for normalizing and annotating video.
 
 ```bash
 npm install
 pip install mediapipe opencv-python
 ```
 
-## Modelos
-
-Los `.task` de MediaPipe no se versionan. Hay que bajar los tres de la
-[página oficial de Pose Landmarker][mp] y dejarlos en `models/`:
+**Models.** The `.task` files aren't versioned. Download all three from the
+[official Pose Landmarker page][mp] into `models/`:
 
 ```
 models/pose_landmarker_lite.task
@@ -46,36 +174,36 @@ models/pose_landmarker_full.task
 models/pose_landmarker_heavy.task
 ```
 
-Dos niveles a propósito: en vivo el que alcance en el teléfono, offline `heavy`.
-El laboratorio no tiene presupuesto de latencia; el teléfono sí.
+Two tiers on purpose: live, whatever the phone can sustain; offline, `heavy`.
+The lab has no latency budget. The phone does.
 
 [mp]: https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
 
-## El pipeline del laboratorio
+**The pipeline.**
 
 ```
-video crudo → normalizado → landmarks → señales → máquina → eventos → video anotado
+raw video → normalized → landmarks → signals → state machine → events → annotated video
 ```
 
-Poné tus videos en `data/raw/` y corré:
+Put your footage in `data/raw/` and run:
 
 ```bash
 python3 lab/normalize.py          # data/raw/       -> data/normalized/
 python3 lab/extract.py            # data/normalized -> data/landmarks/
 node tools/run.ts                 # data/landmarks  -> data/states/
-python3 lab/render.py             # video anotado en data/annotated/
+python3 lab/render.py             # annotated video in data/annotated/
 ```
 
-`tools/` tiene además las sondas de diagnóstico, que responden una pregunta cada
-una: `diag.ts` (por qué se cierra el gate de visibilidad), `noise.ts` (cuánto del
-ruido es el modelo y cuánto el encuadre), `fpstest.ts` (cuántos fps necesita el
-conteo), `gateflicker.ts` (parpadeo del gate), `gestos.ts` (falsos positivos del
-gesto de inicio) y `sesion.ts` (por qué una serie contó lo que contó).
+**The probes.** Each one answers a single question: `diag.ts` (why the
+visibility gate closes), `noise.ts` (how much of the noise is the model and how
+much is the framing), `fpstest.ts` (how many fps counting actually needs),
+`gateflicker.ts` (gate chatter), `gestos.ts` (false positives on the start
+gesture), `sesion.ts` (why a given set counted what it counted), and `costo.ts`
+(what `core/` costs per frame, for when someone proposes porting it for
+performance).
 
-## El prototipo en el teléfono
-
-`bench/vendor/` y `bench/models/` están ignorados; se llenan desde lo que ya
-bajaste:
+**The prototype on the phone.** `bench/vendor/` and `bench/models/` are ignored
+and filled from what you already downloaded:
 
 ```bash
 mkdir -p bench/vendor bench/models
@@ -83,8 +211,8 @@ cp -r node_modules/@mediapipe/tasks-vision/vision_bundle.mjs node_modules/@media
 cp models/*.task bench/models/
 ```
 
-Con el cable puesto, que es lo más simple porque `adb reverse` hace que el
-teléfono vea la página como `localhost` y eso ya es contexto seguro para
+With a cable, which is simplest because `adb reverse` makes the phone see the
+page as `localhost` and that already counts as a secure context for
 `getUserMedia`:
 
 ```bash
@@ -92,36 +220,46 @@ python3 bench/serve.py --http
 adb reverse tcp:8099 tcp:8099
 ```
 
-Sin cable, `python3 bench/serve.py` genera un certificado autofirmado y sirve por
-HTTPS en la LAN. El teléfono va a advertir una vez.
+Without a cable, `python3 bench/serve.py` generates a self-signed certificate
+and serves over HTTPS on the LAN. The phone will warn you once.
 
-## Protocolo de grabación
+## Recording protocol
 
-Lo que más determina la calidad del dato no es el modelo, es el encuadre. Entre
-un video bien encuadrado y uno mal encuadrado hay un factor de casi 20 en datos
-aprovechables.
+What determines data quality is not the model, it's the framing. Between a
+well-framed video and a badly-framed one there is a factor of almost 20 in
+usable data.
 
-- Trípode a ~1.5 m, persona a ~3–3.5 m.
-- Cuerpo completo con margen **en el fondo del movimiento**, que es cuando más
-  espacio ocupás.
-- Sentadilla: perfil para profundidad y torso, frontal para valgo.
-- Hip thrust de perfil, lejos, con rodilla y hombro en cuadro.
-- Plancha de perfil, horizontal.
-- Empezar y terminar cada serie fuera de posición.
+- Tripod at ~1.5 m, person at ~3–3.5 m.
+- Whole body, with margin **at the bottom of the movement** — that's when you
+  take up the most space.
+- Squat: side view for depth and torso, front view for valgus.
+- Hip thrust from the side, far back, knee and shoulder in frame.
+- Plank from the side, landscape, and with the tripod **raised above hip
+  height**. At 1.5 m the camera sits level with a body lying on the floor, so
+  the near arm hides the torso and the hip line has almost no vertical spread
+  to measure. Raise it and look slightly down.
+- Two markers per session, one on the bar and one static on the floor: they give
+  the lab true vertical and real scale (see §11 of PLAN.md).
+- Arms overhead for 1.5 s to open the set, arms crossed to close it.
+- Start and finish each set out of position.
 
-## Datos y privacidad
+## Data and privacy
 
-**No hay datos de nadie en este repo, y no los va a haber.**
+**There is no one's data in this repo, and there never will be.**
 
-Las sesiones grabadas contienen video de quien entrena y landmarks de pose. Los
-landmarks son datos biométricos: reconstruyen la silueta y la marcha de una
-persona, así que se tratan igual que el video. `data/sesiones/`, `data/raw/` y
-todos los derivados están en `.gitignore`, y el historial de git fue purgado de
-lo que había entrado antes.
+Recorded sessions contain video of whoever is training plus pose landmarks. The
+landmarks are biometric: they reconstruct a person's silhouette and gait, so
+they're treated exactly like the video. `data/raw/`, `data/sesiones/` and every
+derivative are gitignored, and the git history was purged of what had leaked in
+before.
 
-Si contribuís, no adjuntes grabaciones. Para reportar un problema de conteo
-alcanza con la salida de `tools/sesion.ts`, que son números agregados.
+The raw lab footage now lives in `data/raw/` inside the working tree, so that
+ignore rule is the only thing standing between it and a commit. Treat it as
+load-bearing.
 
-## Licencia
+If you contribute, don't attach recordings. To report a counting problem, the
+output of `tools/sesion.ts` is enough — it's aggregate numbers.
 
-GPL-3.0-only. Ver [LICENSE](LICENSE).
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE).

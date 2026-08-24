@@ -1,39 +1,53 @@
-# Tú puedes — análisis y plan
+# Tú puedes — plan
 
-> Actualizado 2026-08-19, después de la primera sesión real grabada en el
-> gimnasio (§2.1). Como la vez anterior, varias cosas quedaron desmentidas por
-> los datos y están corregidas aquí en vez de acumuladas aparte.
+> Documento de trabajo. Dice qué es el producto, qué está medido, qué está
+> bloqueado y qué sigue. **No es una bitácora**: cómo se llegó hasta acá está en
+> el git, y lo que se probó y se descartó quedó resumido a una línea por cosa en
+> el apéndice A.
+>
+> Revisado 2026-08-20.
 
-## 0. Qué es esto ahora
+## 0. Qué es esto
 
 Una sola app, **Tú puedes**, con módulos:
 
-- **cardio** — banda cardíaca por BLE. Existe y funciona (`~/Repositories/cardio`).
+- **cardio** — banda cardíaca por BLE. Existe y funciona.
 - **reps** — visión por computador: conteo, cronometraje y forma. Lo que se está
   construyendo.
-- **trails** — futuro, salidas en bicicleta.
+- **shuffle** y **trails** — futuros, evaluados en §13. Ninguno está en curso.
 
-`~/Repositories/tupuedes-app` es el laboratorio offline: extracción, evaluación y
-render anotado sobre video grabado. No es la app.
+Desde 2026-08-20 la app y el laboratorio viven en un solo repo. `app/` es la app
+—Capacitor sobre Android—; la raíz es el laboratorio offline: extracción,
+evaluación y render anotado sobre video grabado.
 
-`~/Repositories/tupuedesapp.old` es archivo histórico. No se migra código desde
-ahí salvo como referencia (§10).
+`core/` es la implementación única que comparten los dos. La copia bajo
+`app/frontend/core/` es artefacto de build, no una segunda fuente: la genera
+`npm run core` y está en `.gitignore`.
+
+`~/Repositories/tupuedes.2023` es archivo histórico (apéndice B).
+`~/Repositories/tupuedes.2025` es el paquete Python viejo; de ahí salieron los
+cinco videos crudos que hoy viven en `data/raw/`.
 
 ## 1. Alcance
 
 Dentro: **plancha** (cronómetro), **sentadilla** (conteo + forma), **hip thrust**
-(conteo + forma).
+(conteo + forma), **suitcase carry** (cronómetro + pasos).
 
-Fuera por ahora: suitcase carry, cuentas de usuario, multi-persona, nube. Y fuera
-para siempre: cualquier cosa que suene a diagnóstico, rehabilitación o consejo
-médico.
+Fuera por ahora: cuentas de usuario, multi-persona, nube. Y fuera para siempre:
+cualquier cosa que suene a diagnóstico, rehabilitación o consejo médico.
 
-## 2. Lo que dijeron los datos
+## 2. Lo que está medido
 
-Cinco videos propios, 26 min, 1080p a 30 fps, Pixel. Procesados con MediaPipe
-Tasks PoseLandmarker.
+Dos corpus: cinco videos de laboratorio (26 min, 1080p a 30 fps, Pixel) y una
+sesión real de gimnasio (2026-08-19, 37 min, 10 series grabadas por la app, con
+banda cardíaca). Todo lo de esta sección tiene número y procedencia.
 
-| | ejercicio | encuadre | gate útil\* |
+### 2.1 El encuadre manda, y manda por mucho
+
+De los frames con persona detectada, en cuántos se ve lo que el ejercicio
+necesita medir:
+
+| | ejercicio | encuadre | gate útil |
 |---|---|---|---|
 | v1 | sentadilla con barra | cuerpo cortado | 49% |
 | v2 | hip thrust | pies fuera, pad sobre la cadera | 93% |
@@ -41,146 +55,179 @@ Tasks PoseLandmarker.
 | v4 | plancha, perfil | completo | 86% |
 | v5 | sentadilla con barra, muy cerca | caderas fuera 37% del tiempo | **5%** |
 
-\* de los frames con persona detectada, en cuántos se ve lo que el ejercicio
-necesita medir.
+No es degradación gradual: entre v3 y v5 hay un factor de casi 20. Y el ruido de
+landmarks sigue al encuadre, no al modelo — v3 con el modelo intermedio tiene
+menos ruido de rodilla (1.00°) que v5 con el grande (1.35°).
 
-**Hallazgo 1 — el encuadre manda.** No es una degradación gradual: entre v3 y v5
-hay un factor de casi 20 en datos aprovechables. Y el ruido de landmarks sigue al
-encuadre, no al modelo: v3 con el modelo intermedio tiene menos ruido de rodilla
-(1.00°) que v5 con el modelo grande (1.35°).
+Lo que importa no es el trípode sino que quepas entera **en el fondo del
+movimiento**, que es cuando más espacio ocupas. Cámara a altura de cadera o
+pecho: a 1.5 m con la persona a 3.5 m el picado es de ~10°, despreciable. Más
+alto sí escorza la vertical, que es justo lo que miden la profundidad y
+`hipNorm`.
 
-**Hallazgo 2 — no es el trípode, es que quepas entera.** Lo que importa es
-distancia y cuerpo completo *en el fondo del movimiento*, que es cuando más
-espacio ocupas. Cualquier superficie a ~3 m sirve. Cámara a altura de cadera o
-pecho: el trípode a 1.5 m con la persona a 3.5 m da un picado de ~10°, que es
-despreciable. Subir mucho más sí escorza la vertical, que es justo lo que miden
-la profundidad y `hipNorm`.
+Encuadre bueno tampoco alcanza por sí solo: v2 tiene 93% de gate y aun así falla,
+porque el pad de la barra tapa la cadera (§8.1).
 
-**Hallazgo 3 — encuadre bueno no alcanza.** v2 tiene 93% de gate y aun así el
-conteo falla: el pad de la barra tapa el landmark de cadera. Es un problema de
-señal, no de cámara (§8).
+### 2.2 Los fps no son el cuello de botella para contar
 
-**Hallazgo 4 — los fps no son el cuello de botella.** Diezmando los landmarks de
-30 fps hacia abajo, la plancha da 187/186/187/187/186/186 s a 30/15/10/6/5/3 fps.
-Una repetición dura 2.2–2.7 s: a 10 fps son 25 muestras para una señal que oscila
-bajo 0.5 Hz. Sobra.
+Diezmando landmarks de 30 fps hacia abajo, la plancha da 187/186/187/187/186/186 s
+a 30/15/10/6/5/3 fps. En las series reales de sentadilla el conteo es idéntico de
+10 fps a 2. Una repetición dura 2.2–2.7 s: a 10 fps son 25 muestras para una
+señal que oscila bajo 0.5 Hz.
 
-**Hallazgo 5 — en el Pixel 6a, heavy corre a 10.2 fps / 95 ms** (GPU, 720p, en
-WebView vía Chrome). Carga en 1.8 s. Combinado con el hallazgo 4: heavy es
-perfectamente usable para contar. Lo que cuesta no es la frecuencia sino el ciclo
-de trabajo — 95 ms cada 98 ms es 95% de GPU sostenido.
+Esto vale **para el catálogo actual**, que es de movimiento lento y acotado. Para
+un módulo de movimiento rápido la cuenta hay que rehacerla, y está rehecha en
+§13.1.
 
-### 2.1 La primera sesión en el gimnasio (2026-08-19)
+### 2.3 Cuánto cuesta un cuadro, en un Pixel 6a
 
-37 minutos, 5 sesiones, 10 series grabadas por la app: 3 de sentadilla en
-multipower (7 repeticiones cada una), 4 de hip thrust, un suitcase carry de
-220 s y un bloque de 6 planchas. Con banda cardíaca y el teléfono enchufado.
+| camino | modelo | inferencia | fps sostenidos |
+|---|---|---|---|
+| WebView (Chrome), GPU, 720p | heavy | 95 ms | 10.2 |
+| WebView (Chrome), GPU, 720p | full | 51 ms | 18.5 |
+| Nativo Kotlin, GPU, 720p | full | 42 ms | 15.7 |
 
-**Hallazgo 6 — `hipNorm` estaba mal normalizada, y por eso el conteo daba cero.**
-El denominador era el largo de pierna medido cuadro a cuadro. Al flexionarse,
-muslo y pantorrilla se escorzan y la pierna proyectada se acorta un 44%; estando
-en el divisor, cancelaba el movimiento que se quería medir. 56% de recorrido real
-quedaba en 9% de señal. Las tres series contaron **0 de 21**. Con la pierna
-estirada como referencia: **20 de 21**.
+Los 95 ms de heavy vienen de diez series reales; los 51 de full, de un test que
+conviene repetir encuadrado (§10).
 
-**Hallazgo 7 — la calibración no servía para nada.** Corregido el denominador,
-`hipNorm` vale 1.0 de pie por construcción. Medido sobre cuatro series de dos
-personas, el cero real varía entre 0.966 y 0.989 — 8% del recorrido objetivo. Un
-cero constante cuenta igual o mejor que la ventana móvil, y de paso elimina el
-estado que la frontera JSONL no transportaba (§4).
+**En sesión completa cuesta más que en el banco.** Los 95 ms de heavy se
+midieron con la inferencia sola. Con grabación de video, dibujo del overlay,
+banda cardíaca y UI encima, las quince series con heavy del 20 y 21 de agosto
+dan 111–141 ms y **5.2 a 8.9 fps sostenidos**, no 10.2. Por §2.2 eso no rompe el
+conteo —de 10 fps a 2 el resultado es idéntico— pero es el número que hay que
+usar para presupuestar, y el que dice cuánto margen queda si se agrega trabajo
+por cuadro.
 
-**Hallazgo 8 — en el hip thrust, MediaPipe toma el rack como si fuera la pierna.**
-Visible en el video anotado: la cadena cadera-rodilla-tobillo baja hasta el
-travesaño del rack, a metros de los pies reales. No es ruido de estimación, son
-saltos entre la pierna y el fierro. El ángulo de cadera se calcula sobre una
-rodilla que está en una estructura metálica, y por eso la señal no tiene forma
-periódica alguna. Es un problema de **encuadre y fondo**, distinto del pad sobre
-la cadera que ya estaba anotado como riesgo 1.
+**Nativo pierde pese a inferir más rápido.** La diferencia es el acarreo de
+píxeles: pasar el `ImageProxy` de CameraX a `MPImage` cuesta 17 ms más por
+cuadro, así que el costo real es 59 ms contra 51. No es un costo de Android sino
+del camino por bitmap — en el WebView `detectForVideo` recibe el elemento
+`<video>` y el cuadro sube a la GPU como textura, sin pasar por CPU. El
+equivalente nativo es `MPImage` sobre `SurfaceTexture`, sin medir.
 
-**Hallazgo 9 — los fps no importan ni para contar ni para cronometrar.**
-Diezmando las series reales, el conteo de sentadilla es idéntico de 10 fps a 2.
-Confirma el hallazgo 4 sobre datos de gimnasio y no de laboratorio.
+**Para la decisión de migrar: no hay caso por rendimiento de inferencia**, y para
+batería es peor (59 ms de trabajo por cuadro contra 51). El caso de Kotlin sigue
+siendo el ANR del guardado (§9).
 
-**Hallazgo 10 — `full` cuesta la mitad que `heavy` en el Pixel 6a**: 51 ms de
-mediana contra 95, 18.5 fps contra 10.2, sin degradación en 60 s. Queda sin
-validar si cuenta igual de bien (§12).
+`core/` no entra en esta discusión: 85 µs por cuadro sobre 47.030 cuadros de
+laboratorio. Aun en un teléfono 10x más lento son ~0.9 ms contra 95 de
+inferencia. Portarlo a otro lenguaje no es una optimización.
 
-**Lo que sí funcionó sin tocar nada:** la plancha, con el esqueleto siguiendo el
-cuerpo limpiamente y 6 de 6 sostenidos detectados; el carry, con visibilidad
-0.97; y la térmica, sin degradación de fps en 37 minutos — aunque el teléfono
-estuvo enchufado todo el rato, así que del consumo real no se aprendió nada.
+### 2.4 Qué cuenta bien hoy
 
-## 3. La máquina rectora, y por qué resuelve tres cosas
+- **Sentadilla: 20 de 21** repeticiones en las tres series reales, con la
+  normalización corregida y sin calibrador (§3.1).
+- **Plancha: 6 de 6** sostenidos, con el esqueleto siguiendo el cuerpo limpio.
+- **Carry**: visibilidad 0.97 y 200 pasos en 220 s — cadencia de 0.91 pasos/s,
+  que es el único dato de movimiento rápido que existe en el corpus y el que se
+  usa como referencia en §13.1.
+- **Hip thrust: bloqueado** (§8.1).
+- **Sincronía**: los landmarks que graba el teléfono describen el cuadro que
+  dicen describir. Medido reextrayendo landmarks del propio `.webm` con el mismo
+  modelo, fechando cada cuadro con su `videoT`, y correlacionando velocidades
+  contra los del teléfono en cinco series: el pico cae en -13 ms de media
+  (+117, -63, 0, -66, -55), con un ancho a media altura de 550 a 860 ms que es
+  la resolución del método. Cero dentro del error. El atraso que sí se veía en
+  el video anotado lo ponía `lab/render_sesion.py`, que asumía que el video
+  empezaba junto con el primer tick cuando en realidad arranca 123–162 ms
+  después; arreglado el 2026-08-23 usando `videoT`. Las series anteriores al
+  21-08 no lo traen y se quedan con el atraso: no hay reloj que recuperar.
+- **Térmica**: sin degradación de fps en 37 minutos, y confirmado el 2026-08-21
+  con una plancha de 10 minutos seguidos bajo carga sostenida: 8.8 fps de
+  media, 6.4 al empezar y 8.9 al terminar. Con el teléfono enchufado todo el
+  rato en las dos, así que del consumo real sigue sin aprenderse nada (§10).
+
+## 3. Reglas de diseño que salieron de los datos
+
+Cuatro reglas, cada una pagada con un error concreto. El error está en el
+apéndice A; acá va sólo la regla.
+
+### 3.1 Primero la señal, después los umbrales
+
+`hipNorm` estaba normalizada por el largo de pierna medido cuadro a cuadro. Al
+flexionarse la pierna proyectada se acorta un 44%, y estando en el divisor
+cancelaba el movimiento que se quería medir: 56% de recorrido real quedaba en 9%
+de señal, y las tres series contaron **0 de 21**. Con la pierna estirada como
+referencia, 20 de 21.
+
+Corregido eso, el cero es una constante conocida —`hipNorm` vale 1.0 de pie por
+construcción— y el calibrador de la sentadilla se eliminó entero. Medido sobre
+cuatro series de dos personas, el cero real varía entre 0.966 y 0.989.
+
+Contar bien resultó ser un problema de tener la señal bien definida, no de tener
+más etiquetas.
+
+### 3.2 Dos umbrales por chequeo: activación y óptimo
+
+Todo criterio que consista en alcanzar algo se define con **dos** números:
+
+- **activación** — a partir de acá *hubo* repetición y se cuenta. Se elige bajo,
+  con margen sobre el ruido. Su único trabajo es separar el gesto de no hacer nada.
+- **óptimo** — a partir de acá la repetición *alcanzó lo esperado* y el usuario
+  recibe una señal de logro. No afecta el conteo.
+
+Fundirlos da la peor combinación de las dos: cuenta repeticiones que no llegan a
+la meta, y si se sube el umbral para que la meta signifique algo, deja de contar
+repeticiones que sí ocurrieron. Medido: con umbral único en 0.62 del rango, las
+tres series contaron 7 de 7 pese a que ninguna repetición de las series 2 y 3
+llegó a la profundidad declarada.
+
+| ejercicio | señal | activación | óptimo |
+|---|---|---|---|
+| sentadilla | profundidad de cadera | 0.15 | 0.30 |
+| plancha | tiempo sostenido | 5 s | 40 s |
+| carry | tiempo bajo carga | 4 s | por definir |
+| hip thrust | — | — | bloqueado (§8.1) |
+
+Los números de la sentadilla salen de datos reales: el piso de ruido, incluido el
+acomodo, no pasa de 0.13, y los fondos van de 0.26 a 0.34. La profundidad
+habitual medida es 0.28 y forzando llegó a 0.33, así que 0.30 es una meta
+alcanzable con esfuerzo y no garantizada — que es justo lo que tiene que ser.
+
+El **óptimo es lo que un entrenador configura por persona** (§12). La activación
+casi nunca se toca.
+
+### 3.3 Todo umbral lleva histéresis, sin excepción
+
+El gate de visibilidad era el único que no la tenía. Con `heavy` —que reparte
+mejor la confianza en vez de saturarla— el 20% de los frames caía cerca del
+umbral: el gate parpadeaba 146 veces contra 40, y cada parpadeo abortaba la
+repetición en curso. Con Schmitt (abre en 0.60, cierra en 0.45) más 600 ms de
+gracia, v1 pasó de 1 a 6 repeticiones.
+
+### 3.4 La frontera JSONL no lleva estado escondido
+
+La app llegaba a la serie con el calibrador precalentado desde los cuadros de
+reposo, y esos cuadros **no se graban**. El laboratorio, leyendo el mismo JSONL,
+arrancaba de otro estado: 7, 5, 6 en la app contra 4, 4, 4 en el laboratorio,
+sobre los mismos landmarks. Sin calibrador, el JSONL contiene todo lo que
+determina el conteo y las dos partes coinciden por construcción.
+
+El hip thrust todavía usa calibrador y arrastra el problema, pero está bloqueado
+por otra razón (§8.1).
+
+## 4. La máquina rectora
 
 Un gesto sostenido 1.5 s abre la serie (**brazos arriba**) y otro la cierra
-(**brazos cruzados sobre el pecho**). Se eligieron así por ser máximamente
-distintos entre sí y no aparecer en ningún ejercicio del alcance.
+(**brazos cruzados sobre el pecho**). Se eligieron por ser máximamente distintos
+entre sí y no aparecer en ningún ejercicio del alcance.
 
 Ese único mecanismo resuelve tres problemas independientes:
 
 1. **Almacenamiento.** Grabando sólo durante las series, una sesión de 90 min deja
    ~12 min de video en vez de 13 GB. Y de paso captura mucha menos gente alrededor.
-2. **Energía.** Heavy sólo corre dentro de la serie; en reposo basta `lite` a 5 fps
-   para detectar el gesto. El 95% de GPU pasa a ser 12 minutos, no 90.
-3. **Calibración.** Es lo que hace que "reposo" signifique algo (§4).
+2. **Energía.** El modelo pesado sólo corre dentro de la serie; en reposo basta
+   `lite` a 5 fps para detectar el gesto. El 95% de GPU pasa a ser 12 minutos, no 90.
+3. **Calibración.** Es lo que hace que "reposo" signifique algo.
 
-Para los 5 videos ya grabados no hay gesto, así que ahí la segmentación tiene que
-ser automática por actividad. Conviene tener las dos: la automática es el fallback
+Para los cinco videos de laboratorio no hay gesto, así que ahí la segmentación es
+automática por actividad. Conviene tener las dos: la automática es el fallback
 cuando el gesto no se detecta.
 
 **La guiñada no se puede** con PoseLandmarker: los ojos son 6 puntos sin párpado.
 Requeriría FaceLandmarker, y a 3 m la cara no da. Sí sirve de cerca, al encuadrar.
 
-## 4. Dos bugs encontrados, y lo que enseñan
-
-**El gate de visibilidad no tenía histéresis.** Era el único umbral de la máquina
-sin ella. Con el modelo `heavy` —que reparte mejor los valores de confianza en vez
-de saturarlos cerca de 0 y 1— el 20% de los frames cae cerca del umbral: el gate
-parpadeaba 146 veces contra 40, y cada parpadeo abortaba la repetición en curso.
-Arreglado con Schmitt (abre en 0.60, cierra en 0.45) más un periodo de gracia de
-600 ms: perder un tobillo por tres cuadros ya no cancela la sentadilla. v1 pasó de
-1 a 6 repeticiones.
-
-**La calibración por percentiles sobre el video completo está mal planteada.**
-Toma como "reposo" la postura de pie caminando entre series, que es más erguida
-que la que tienes entre repetición y repetición. Con heavy el reposo se fue a
-0.997 y el esfuerzo nunca bajaba del umbral de salida. Se reemplazó por una
-ventana móvil causal de 30 s en `core/calib.js`.
-
-**Y después resultó que la sentadilla no necesitaba calibración en absoluto.**
-La ventana móvil tapaba el síntoma de un problema anterior: la señal estaba mal
-normalizada (hallazgo 6). Corregido eso, el cero es una constante conocida y el
-calibrador se eliminó de la sentadilla.
-
-Eso además cerró un agujero de arquitectura: la app llegaba a la serie con el
-calibrador precalentado desde los cuadros de reposo, y esos cuadros **no se
-graban**. El laboratorio, leyendo el mismo JSONL, arrancaba de otro estado y
-contaba distinto — 7, 5, 6 en la app contra 4, 4, 4 en el laboratorio, sobre los
-mismos landmarks. Sin calibrador, el JSONL contiene todo lo que determina el
-conteo y las dos partes coinciden por construcción. El hip thrust todavía usa
-calibrador y arrastra ese problema, pero está bloqueado por otra razón (§8.1).
-
-Lección transversal: cambiar de modelo cambió los resultados de formas que
-parecían aleatorias hasta desarmar la causa. Sin etiquetas no hay manera de
-distinguir un arreglo de un empeoramiento.
-
-## 5. El estado real, dicho sin adornos
-
-**No hay ground truth.** Los conteos que produce el pipeline hoy (19, 14, 8
-repeticiones para el mismo video según la configuración) no se pueden ordenar de
-mejor a peor porque no existe con qué medirlos. Todo ajuste de umbrales a partir
-de aquí es irrefutable hasta que se etiquete.
-
-Por eso el orden era: **etiquetar primero, afinar después.**
-
-*Actualizado tras la sesión del gimnasio:* ya hay ground truth a nivel de serie
-—sabes que hiciste 7, 7 y 7— y eso bastó para ordenar los cambios de mejor a
-peor sin etiquetar un solo cuadro: 0 de 21 contra 20 de 21 no es una diferencia
-discutible. Sigue faltando el etiquetado cuadro a cuadro, pero para **forma**,
-no para conteo. La lección se mantiene invertida: contar bien resultó ser un
-problema de tener la señal bien definida, no de tener más etiquetas.
-
-## 6. Arquitectura
+## 5. Arquitectura
 
 ```
 video / cámara  →  landmarks  →  señales  →  máquina de estados  →  eventos
@@ -188,21 +235,30 @@ video / cámara  →  landmarks  →  señales  →  máquina de estados  →  e
 
 - **Extracción**: Python en el lab, MediaPipe Tasks en el teléfono. Única parte
   implementada dos veces, y la única sin lógica de negocio.
-- **Señales + máquinas**: una sola implementación en `core/`, compartida entre el
-  lab (Node) y la app (WebView).
-- **Frontera**: JSONL de landmarks.
-
-**Pendiente conocido — `core/` tiene que pasar de TypeScript a JavaScript con
-tipos en JSDoc.** El navegador no ejecuta TS y `cardio` está construido sin build
-step, que es parte de lo que lo hace agradable. En JS+JSDoc corre tal cual en las
-dos partes, con `tsc --checkJs` si se quiere chequeo. Mientras eso no ocurra hay
-lógica duplicada en `bench/bench.html`, marcada como prototipo.
+- **Señales + máquinas**: una sola implementación en `core/`, en JavaScript con
+  tipos en JSDoc, compartida entre el lab (Node) y la app (WebView). Sin build
+  step: el navegador la corre tal cual, y `tsc --checkJs` chequea si se quiere.
+- **Frontera**: JSONL de landmarks, un frame por línea (§3.4).
 
 Dos niveles de modelo, a propósito: **en vivo el que alcance, offline `heavy`**.
 El lab no tiene presupuesto de latencia y corre en una 5090; el teléfono sí. El
 video se reanaliza después con heavy para las métricas serias.
 
-## 7. La UI de reps
+**Lo que se graba por serie**, todo con el mismo reloj monótono más un ancla a
+hora de pared:
+
+| dato | formato | nota |
+|---|---|---|
+| video | webm, a los fps de inferencia | ~10 fps, no 30 |
+| landmarks | JSONL | el mismo formato del lab |
+| pulsaciones | serie temporal | del módulo cardio, misma sesión |
+| eventos y perf | JSON | inicio/fin de serie, reps, fps y ms por cuadro, batería |
+
+Un archivo por serie y no uno por sesión: las series duran menos de un minuto,
+así cada blob es de pocos MB. Grabar a fps de inferencia y sólo durante las
+series es lo que hace viable el tamaño — del orden de 150–200 MB por sesión.
+
+## 6. La UI de reps
 
 Restricción que manda sobre todo: **el teléfono está a 3 metros**. A esa distancia
 no se leen etiquetas, sólo números muy grandes, colores y movimiento. Todo lo que
@@ -222,85 +278,160 @@ tenga matiz va por audio.
 - **Señal de logro al alcanzar el óptimo** — una forma grande, distinta del pulso
   de repetición, más un tono propio. Se dispara **al cruzar el umbral**, no al
   cerrar la repetición: si te quedas en el fondo y no vuelves a subir, el aviso
-  tiene que haber llegado igual. `core/` ya emite el evento; falta la UI.
+  tiene que haber llegado igual.
 - **Barra de convergencia al abrir la serie.** Entre el gesto y el "listo" hay
-  que acomodarse, y además el detector tarda unos segundos en dar visibilidad
-  confiable. La barra muestra esa estabilidad en vivo y baja si te mueves, así
-  que la espera es algo que controlas en vez de una cuenta regresiva opaca. Con
-  un tope, tras el cual el marco se pone rojo en vez de arrancar a ciegas.
+  que acomodarse, y el detector tarda ~3 s en dar visibilidad confiable. La barra
+  muestra esa estabilidad en vivo y baja si te mueves, así que la espera es algo
+  que controlas en vez de una cuenta regresiva opaca. Con un tope, tras el cual
+  el marco se pone rojo en vez de arrancar a ciegas.
 - **Orientación según ejercicio**: vertical para sentadilla y hip thrust,
   horizontal para plancha.
 - Entre series se muestra el resumen de la anterior, con el mismo tamaño.
 - Paleta y patrones heredados de `cardio` (`--bg #0e0f12`, `--green #34c759`,
   `--red #ff3b30`, `--accent #4da3ff`, animación `blink`, safe areas).
 
-Prototipo vivo en `bench/bench.html`, servible al teléfono con
-`python3 bench/serve.py --http` + `adb reverse tcp:8099 tcp:8099`.
+Las dos señales que faltan —barra de convergencia y señal de logro— están en §9.
 
-## 8. Riesgos
+## 7. Orden de trabajo
+
+1. **Arreglar el guardado** (§9). El ANR es lo único que pone en riesgo los datos
+   que se graben de aquí en adelante.
+2. **Las dos señales de UI que faltan**: barra de convergencia y señal de logro.
+   `core/` ya emite el evento; falta dibujarlo.
+3. **Reencuadrar el hip thrust** (§8.1) y volver a grabarlo. Es el desbloqueo más
+   barato y no requiere código.
+4. **Validar `full` contra `heavy`** reinfiriendo los `.webm` que ya tenemos. No
+   requiere volver al gimnasio.
+5. **Grabación con vista frontal** de sentadilla y carry: tres de los cuatro
+   chequeos de forma que interesan la necesitan y la sesión fue toda de perfil.
+6. **Visor con etiquetado**, ahora para forma y no para conteo (§8.2).
+7. **Chequeos de forma, de a uno**, cada uno con su evaluación. El carry primero
+   por ser el más simple: sirve para validar el circuito de chequeo configurable
+   antes de meterse con los difíciles.
+
+## 8. Bloqueado y en riesgo
 
 ### 8.1 El hip thrust está bloqueado
 
 Son dos problemas superpuestos, y el segundo es el que manda:
 
 1. El pad de la barra tapa el landmark de cadera (confirmado en v2).
-2. **MediaPipe confunde la estructura del rack con la pierna** (hallazgo 8). La
-   señal no está ruidosa, está midiendo otro objeto.
+2. **MediaPipe toma la estructura del rack como si fuera la pierna.** Visible en
+   el video anotado: la cadena cadera-rodilla-tobillo baja hasta el travesaño,
+   a metros de los pies reales. No es ruido de estimación, son saltos entre la
+   pierna y el fierro. El ángulo de cadera se calcula sobre una rodilla que está
+   en una estructura metálica, y por eso la señal no tiene forma periódica alguna.
 
-Mientras el punto 2 siga, ajustar umbrales o calibración sobre esa señal es
-trabajo perdido, y por eso el hip thrust no tiene números de activación y óptimo
-en §13. Lo barato primero: reencuadrar para que el rack no quede de fondo, o
-acercar la cámara para ocupar más cuadro. Recién si eso no basta van las
-mitigaciones de señal de abajo.
+Mientras el punto 2 siga, ajustar umbrales sobre esa señal es trabajo perdido, y
+por eso el hip thrust no tiene números en §3.2.
 
-1. **Oclusión de cadera en hip thrust** — confirmada en v2. Mitigaciones en orden:
-   derivar la cadera de la línea torso-rodilla; marcar el extremo de la barra
-   (hay código ArUco en el repo viejo, `js-aruco2` en el navegador); contar por
-   ángulo de rodilla y altura de hombro.
-2. **Ausencia de ground truth** — es el riesgo activo hoy (§5).
-3. **Personas de fondo** — el lab corre con `num_poses=1` y MediaPipe puede
-   cambiar de sujeto sin avisar. Se arregla pidiendo varias poses y fijando el
-   sujeto por área y continuidad. Pendiente.
-4. **Térmica en sesión larga** — medido a 60 s, no a 90 min. La primera grabación
-   real en el gym es la prueba.
-5. **Sobre-prometer en forma** — pocas señales robustas con supuestos declarados
-   de posición de cámara, no un juicio general.
+Lo barato primero: **reencuadrar** para que el rack no quede de fondo, o acercar
+la cámara. Recién si eso no basta, las mitigaciones de señal, en orden: derivar
+la cadera de la línea torso-rodilla; marcar el extremo de la barra (hay código
+ArUco en el repo viejo, `js-aruco2` en el navegador); contar por ángulo de
+rodilla y altura de hombro.
 
-## 9. Orden de trabajo
+### 8.2 Ground truth: resuelto para conteo, pendiente para forma
 
-Hecho: `core/` en JS+JSDoc, módulo `reps` en la app, primera sesión real
-grabada, y el conteo de sentadilla funcionando (§2.1). El visor con etiquetado
-sigue pendiente, pero dejó de ser el cuello de botella: la sesión del gimnasio
-trae ground truth de verdad —sabes cuántas repeticiones hiciste— y con eso ya se
-pueden ordenar los cambios de mejor a peor, que era lo que §5 reclamaba.
+Ya hay ground truth a nivel de serie —sabes que hiciste 7, 7 y 7— y eso bastó
+para ordenar los cambios de mejor a peor sin etiquetar un solo cuadro: 0 de 21
+contra 20 de 21 no es una diferencia discutible.
 
-Lo que sigue:
+Para **forma** sigue sin haber nada. Cualquier chequeo de §7, punto 7 necesita
+etiquetado cuadro a cuadro, y hasta que exista, todo ajuste de umbral de forma es
+irrefutable.
 
-1. **Arreglar el guardado** (§12) — el ANR bloquea el hilo principal al escribir
-   y la primera sesión ya perdió el índice de una sesión entera. Es lo único que
-   pone en riesgo los datos que se graben de aquí en adelante.
-2. **La señal de arranque de serie** — barra de convergencia del detector, y la
-   señal de logro al cruzar el óptimo. Las dos son de UI y están especificadas
-   en §7, sin implementar.
-3. **Reencuadrar el hip thrust** (§8.1) y volver a grabarlo. Es el más barato de
-   los desbloqueos y no requiere código.
-4. **Validar `full` contra `heavy`** — reinferir los `.webm` que ya tenemos con
-   los dos modelos y comparar el conteo. No requiere volver al gimnasio.
-5. **Grabación con vista frontal** de sentadilla y carry: tres de los cuatro
-   chequeos de forma que interesan la necesitan y la sesión fue toda de perfil.
-6. **Visor con etiquetado**, ahora para forma y no para conteo.
-7. Chequeos de forma, de a uno, cada uno con su evaluación. El carry primero por
-   ser el más simple, y sirve para validar el circuito de chequeo configurable
-   antes de meterse con los difíciles.
+### 8.3 Otros riesgos abiertos
 
-## 10. Qué se rescata de `tupuedesapp.old`
+- **Personas de fondo** — el lab corre con `num_poses=1` y MediaPipe puede cambiar
+  de sujeto sin avisar. Se arregla pidiendo varias poses y fijando el sujeto por
+  área y continuidad. Pendiente.
+- **Sobre-prometer en forma** — pocas señales robustas con supuestos declarados de
+  posición de cámara, no un juicio general.
 
-Se rescata como referencia: el cálculo de ángulos y distancias de
-`pipeline/analyse_pose.py`, el `FullBodyPoseEmbedder`, y el enfoque de ArUco.
+## 9. Abierto: guardado, señal y UI
 
-Se jubila: `models/squat.onnx` y sus notebooks (3 videos de YouTube etiquetados
-por rangos de índice, sin barra, un ángulo), el pipeline de `cvutils`, la UI de
-pygame, el `LabelToCounter` con umbrales en frames, y `mp.solutions.pose`.
+### Guardado
+
+- **El ANR.** *Arreglado 2026-08-20, confirmado en el teléfono el 2026-08-21.*
+  La plancha de 10 minutos —50 MB de webm— quedó escrita entera y con su
+  `sesion.json`, que es el caso peor que teníamos. Capacitor pasa
+  el contenido del archivo dentro del objeto del mensaje al puente, y ese objeto
+  se serializa a JSON antes de cruzar: la serie de planchas fueron 26 MB de
+  JSONL más 33 MB de base64 en dos llamadas, y Android declaró ANR a los 5 s.
+  Ahora se escribe por trozos —`writeFile` con el primero, `appendFile` con el
+  resto, cediendo el hilo entre uno y otro— y el JSONL ya no se arma como una
+  sola cadena antes de cruzar. Los trozos binarios se cortan en múltiplos de 3
+  para que cada uno sea base64 válido por sí solo.
+- **`startSession` pisaba la sesión anterior.** *Arreglado 2026-08-21, sin
+  probar en el teléfono.* Se llamaba desde "Arrancar cámara" sin cerrar la que
+  estuviera abierta, y el daño era doble: la sesión vieja no corría nunca su
+  `endSession`, así que quedaba sin `sesion.json` ni `resumen.json` y por lo
+  tanto fuera del historial aunque sus series estuvieran en disco; y una serie
+  todavía abierta se escribía después bajo la carpeta de la sesión NUEVA
+  conservando su número viejo, hasta que la serie real con ese número la pisaba.
+  Las dos cosas pasaron el 2026-08-21: cuatro sesiones sin resumen, y una
+  sentadilla de 68 s y 5.6 MB escrita como `15-15-28/serie-04` y borrada por el
+  hip thrust n=4. Ahora `startSession` cierra lo anterior, `startSet` la espera,
+  y cada serie se queda con la referencia a SU sesión en vez de leer la global
+  al momento de escribir.
+- **`Rec.event` antes de que exista la serie.** *Arreglado 2026-08-21, sin
+  probar en el teléfono.* `startSet` es asíncrono y `serie:inicio` se emitía sin
+  esperarlo, así que se perdía si la creación no alcanzaba. Tres de las diez
+  series del 19-08 quedaron sin ese evento.
+- **Umbrales de detección en el default.** *Arreglado 2026-08-21, sin probar en
+  el teléfono.* El worker nunca seteaba `minPoseDetectionConfidence` ni
+  `minPosePresenceConfidence`, así que corrían en 0.5 y el modelo le ponía
+  esqueleto al equipamiento del gimnasio: en la serie-03 del 21-08 devolvió pose
+  en los 136 cuadros sobre una máquina vacía. La visibilidad ya lo delataba
+  —mediana de 0.43 en los ocho landmarks clave, contra 0.91–0.96 en las series
+  con persona— pero el gate sólo se cerraba el 46% del tiempo. Detección y
+  presencia a 0.7; el seguimiento se queda en 0.5 para no soltar a una persona
+  real a mitad de repetición.
+
+### Señal
+
+- **`bodyLine` necesita signo.** Hoy es un ángulo sin dirección, así que no
+  distingue cadera arriba de cadera caída en la plancha — que es justo el defecto
+  que hay que detectar. Medido en las 6 planchas reales: media de 156° a 163°
+  contra 180° de cuerpo recto, y la última es la peor.
+- **Rodillas apoyadas en la plancha.** Elegir el lado más visible —la regla que
+  arregló el gate— es lo que ciega este chequeo, porque el lado visible es
+  justamente el de la pierna estirada. Hay que mirar las dos rodillas. El ruido de
+  la ocluida alcanza de sobra: 1.6° de mediana y 8.1° en el p95, contra 45 a 90
+  grados de separación entre rodilla apoyada y pierna estirada.
+- **`feetDy` usa la pierna de referencia** desde el cambio de §3.1, pero el carry
+  no se volvió a evaluar con eso. Los 200 pasos detectados son de antes.
+
+### UI
+
+- **Barra de convergencia** y **señal de logro al cruzar el óptimo** (§6).
+- **Alerta de batería proyectada.** Vamos a gastar mucho recurso: cámara
+  encendida, inferencia durante las series y grabación de video. Hay que avisar
+  **cuando proyectemos que la batería no alcanza para terminar el entrenamiento**,
+  no cuando queden 5%. Requiere muestrear el nivel al inicio y periódicamente,
+  estimar la tasa de descarga separando reposo de serie —que consumen muy
+  distinto— y proyectar contra la duración planificada. El aviso sirve sólo si
+  llega con tiempo de hacer algo, y con una acción concreta: bajar de modelo,
+  apagar la grabación de video, o reducir fps.
+- **Estilo de iconos.** El tacómetro actual está renderizado con volumen (bisel
+  cromado, esfera oscura, aguja); los iconos de línea plana que dibujé están en
+  otro registro y no combinan. Nota de implementación: el launcher **no** usa
+  vector drawables — `ic_launcher.xml` es sólo el envoltorio `adaptive-icon` y el
+  dibujo son PNG por densidad en `mipmap-hdpi` … `mipmap-xxxhdpi`, sobre fondo
+  sólido `#0E0F12`.
+
+## 10. Sin medir
+
+- **`full` contra `heavy` en calidad de conteo.** `full` cuesta la mitad y da casi
+  el doble de cuadros, pero no sabemos si cuenta igual. Se responde reinfiriendo
+  los `.webm` guardados, sin volver al gimnasio. Por ahora se quedó en heavy.
+- **La medición de `full` se hizo con el gate cerrado**, o sea posiblemente sin
+  cuerpo completo en cuadro. Conviene repetirla encuadrada.
+- **`MPImage` sobre `SurfaceTexture`** en el camino nativo (§2.3). Es lo único que
+  podría dar vuelta la comparación con el WebView.
+- **Consumo de batería.** El teléfono estuvo enchufado toda la sesión.
+- **Térmica más allá de 60 s bajo carga sostenida**, con el teléfono desenchufado.
 
 ## 11. Protocolo de grabación
 
@@ -309,119 +440,105 @@ pygame, el `LabelToCounter` con umbrales en frames, y `mp.solutions.pose`.
 - Sentadilla: perfil para profundidad y torso, frontal para valgo. Son dos
   mediciones distintas y ninguna vista sirve para las dos — pero **pedirle al
   usuario que mueva el teléfono entre series es inaceptable como producto**
-  (§13). En el laboratorio se graban las dos vistas en series separadas porque
-  hace falta para desarrollar; en la app, cada chequeo declara qué vista
-  necesita y sólo se ofrecen los que la vista actual permite medir.
-- Hip thrust de perfil, lejos, con rodilla y hombro dentro del cuadro.
+  (§13.3). En el laboratorio se graban las dos vistas en series separadas porque
+  hace falta para desarrollar; en la app, cada chequeo declara qué vista necesita
+  y sólo se ofrecen los que la vista actual permite medir.
+- Hip thrust de perfil, lejos, con rodilla y hombro dentro del cuadro, y **sin el
+  rack de fondo** (§8.1).
 - Plancha de perfil, horizontal.
 - Brazos arriba 1.5 s al empezar la serie, brazos cruzados al terminar.
 - Empezar y terminar cada serie fuera de posición.
 - Fondo despejado de otras personas si se puede.
 
-## 12. Notas y pendientes (no resueltos, anotados para no perderlos)
+## 12. Modelos por persona, desplegados por el entrenador
 
-### Bugs de guardado, encontrados en la primera sesión
+El destino del producto es una plataforma donde un entrenador identifica las
+fallas de *una* persona y en un par de clics despliega la corrección para ella.
 
-**El ANR.** Capacitor serializa a JSON el payload de `Filesystem.writeFile` en el
-hilo principal, y el contenido del archivo viaja dentro de ese objeto. La serie
-de planchas fueron 26 MB de JSONL más 33 MB de base64: Android declaró ANR a los
-5 s. Hay que sacar la escritura del hilo principal — escribir por trozos, o pasar
-el video por un blob en vez de base64.
+Lo que hace eso viable es que **el "modelo" sean umbrales sobre señales
+interpretables, no pesos aprendidos**. Con lo que un entrenador puede etiquetar en
+una sesión —decenas de repeticiones— no se entrena nada, pero sí se calibra un
+umbral. Y sale mejor: el entrenador ve qué activó, lo ajusta mirando ejemplos, y
+se despliega como configuración y no como un binario opaco.
 
-**La carrera de `endSession`.** `cur` se anula en la primera línea de la
-escritura, así que un `endSession` que llegue mientras se guardan los MB no ve
-nada pendiente y escribe el resumen con `sets: []`. La sesión de planchas quedó
-con sus 24 MB en disco y el índice diciendo cero series. *Arreglado*: la promesa
-en vuelo queda accesible y `endSession` la espera.
+Un chequeo es entonces: *una señal + activación + óptimo + la vista de cámara que
+exige*. El catálogo de chequeos es el producto; la personalización es elegir
+cuáles y con qué números.
 
-**`startSession` pisa la sesión anterior.** Se llama desde "Arrancar cámara" sin
-cerrar la que estuviera abierta; la sesión del carry quedó sin `sesion.json` ni
-`resumen.json` porque al reiniciar la cámara para las planchas se perdió la
-referencia. Pendiente.
+Esto además mantiene el juicio en la persona certificada y a la app en el rol de
+medir y reportar, que es la única forma de estar cerca de este territorio sin
+cruzar a lo que §1 excluye para siempre.
 
-**`Rec.event` antes de que exista la serie.** `startSet` es asíncrono y el evento
-`serie:inicio` se emite sin esperarlo, así que se pierde si la creación no
-alcanzó. Tres de las diez series quedaron sin ese evento. Pendiente.
+## 13. Módulos futuros
 
-**El video se grababa a la mitad de la tasa.** 358 inferencias contra 189 cuadros,
-ratio consistente de 1.9x en todas las series: el `setInterval` de dibujo competía
-con el bucle de inferencia. *Arreglado* al alinear ambas tasas, pero conviene
-verificarlo en la próxima sesión antes de darlo por bueno.
+### 13.1 shuffle — ¿alcanzan los fps?
 
-**No se registraba qué modelo corrió.** *Arreglado*: va en el header del JSONL y
-en el JSON de la serie.
+La pregunta corta: **para contar pasos sí, con `full`; para juzgar forma no, y no
+por los fps.**
 
-### Pendientes de señal y de UI
+**Muestreo.** El ciclo del carry medido es de 0.45 Hz (0.91 pasos/s). El running
+man a 128–150 BPM va a un paso por tiempo: 2.1–2.5 pasos/s, ciclo de 1.0–1.25 Hz,
+unas 2.5 veces la cadencia de caminar.
 
-- **`bodyLine` necesita signo.** Hoy es un ángulo sin dirección, así que no
-  distingue cadera arriba de cadera caída en la plancha — que es justo el defecto
-  que hay que detectar. Medido en las 6 planchas reales: media de 156° a 163°
-  contra 180° de cuerpo recto, y la última es la peor.
-- **Rodillas apoyadas en la plancha.** Elegir el lado más visible —la regla que
-  arregló el gate— es lo que ciega este chequeo, porque el lado visible es
-  justamente el de la pierna estirada. Hay que mirar las dos rodillas. El ruido
-  de la ocluida alcanza de sobra: 1.6° de mediana y 8.1° en el p95, contra 45 a
-  90 grados de separación entre rodilla apoyada y pierna estirada.
-- **Barra de convergencia al abrir la serie.** El detector tarda ~3 s en dar
-  visibilidad confiable y en la primera serie eso se comió la primera
-  repetición. La espera va condicionada a la estabilidad de la detección, no a
-  un tiempo fijo, y con una barra que baja si te mueves.
-- **Señal de logro al cruzar el óptimo.** `core/` ya emite el evento (`optimo` en
-  el tick); falta la UI. A 3 m tiene que ser una forma grande, y no competir con
-  el contador.
-- **`feetDy` usa la pierna de referencia** desde este cambio, pero el carry no se
-  volvió a evaluar con eso. Los 176 pasos detectados son de antes.
+| | ciclo | muestras/ciclo a 10 fps (heavy) | a 18.5 fps (full) |
+|---|---|---|---|
+| carry, medido | 0.45 Hz | 22 | 41 |
+| running man 128 BPM | 1.07 Hz | 9.4 | 17 |
+| running man 150 BPM | 1.25 Hz | 8.0 | 15 |
+| doble tiempo, 150 BPM | 2.5 Hz | 4.0 | 7.4 |
 
-### Sin validar
+Con `full` hay margen cómodo hasta 150 BPM. Con `heavy` se está al filo, y en
+doble tiempo se cae. Nyquist no es el problema; el detector de cruces con
+histéresis sí quiere del orden de 8 muestras por ciclo para no comerse pasos.
 
-- **`full` contra `heavy` en calidad de conteo.** `full` cuesta la mitad (51 ms
-  contra 95) y da casi el doble de cuadros, pero no sabemos si cuenta igual. Se
-  puede responder reinfiriendo los `.webm` guardados, sin volver al gimnasio.
-  Por ahora se quedó en heavy, a 5 fps.
-- **La medición de `full` se hizo con `gate cerrado`**, o sea posiblemente sin
-  cuerpo completo en cuadro. Los 95 ms de heavy vienen de diez series reales; los
-  51 de full, de un test que conviene repetir encuadrado.
-- **Consumo de batería.** El teléfono estuvo enchufado toda la sesión.
+**Lo que sí preocupa es el desplazamiento entre cuadros.** Medido en el carry, con
+filtro de mediana para descartar saltos de landmark, el tobillo en fase de vuelo
+llega a **~2.9 torsos/s en el p90** — a 9.5 fps son 0.31 torsos entre cuadro y
+cuadro. En shuffle el pie recorre distancias parecidas en un tercio del tiempo.
+Dos consecuencias, y **ninguna se arregla subiendo los fps de inferencia**:
 
-### Alerta de batería proyectada
+1. **Barrido de movimiento.** Lo fija la exposición de la cámara, no la tasa de
+   inferencia. A 3 m bajo techo, el pie se emborrona sobre su propio tamaño y
+   MediaPipe nunca ve un pie nítido. Es un problema de obturador e ISO, sin medir.
+2. **Seguimiento.** PoseLandmarker en modo VIDEO usa el ROI del cuadro anterior.
+   Un desplazamiento grande entre cuadros es exactamente lo que le hace perder o
+   intercambiar piernas — el mismo modo de falla que el rack del hip thrust
+   (§8.1), pero causado por velocidad en vez de por fondo.
 
-Vamos a gastar mucho recurso: cámara encendida, inferencia durante las series y
-grabación de video. Antes de que el usuario se quede a medias hay que **avisarle
-cuando proyectemos que la batería no alcanza para terminar el entrenamiento**.
+**Y hay tres cosas que pesan más que los fps:**
 
-Requiere medir consumo real durante la grabación para poder proyectar:
+- **El encuadre, otra vez.** Todo esto asume un cuerpo fijo en un cuadro fijo a 3 m.
+  El running man se queda en el sitio, pero el T-step, el charleston y los giros
+  viajan metros. O se baila en una caja marcada, o el módulo tiene que saber qué
+  hacer cuando te sales.
+- **La abstracción de "repetición" no aplica.** `core/` está construido sobre
+  esfuerzo 0..1 con activación y óptimo: una excursión acotada con ida y vuelta.
+  Shuffle no tiene fondo del movimiento, es cíclico y continuo. Lo que se mide es
+  cadencia, simetría izquierda/derecha y sincronía con el pulso: es **otra
+  máquina** —de fase y tempo—, no otra configuración de la misma. De lo que hay,
+  lo único que se recicla directo es `StepCounter` en `core/steps.js`.
+- **El beat es una entrada nueva.** "¿Vas a tiempo?" exige tempo del audio, y hoy
+  nada en el sistema escucha. Además el gesto rector usa los brazos (§4), que en
+  shuffle se mueven todo el rato: falsos positivos garantizados. Hay
+  `tools/gestos.ts` para medir exactamente eso.
 
-- muestrear nivel de batería al inicio y periódicamente durante la sesión
-- estimar la tasa de descarga separando reposo (modelo liviano a 5 fps) de serie
-  (modelo pesado + grabación), que consumen muy distinto
-- proyectar contra la duración planificada del entrenamiento
-- avisar temprano y con una acción concreta: bajar de modelo, apagar la grabación
-  de video, o reducir fps
+**Cómo responderlo de verdad, barato:** grabar 2–3 minutos de shuffle a 30 fps con
+el protocolo de §11, pasarlo por `lab/extract.py` con heavy, y correr
+`tools/fpstest.ts` y `tools/noise.ts`. Eso contesta en una tarde las dos preguntas
+medibles —cuántos fps aguanta el conteo de cadencia, y cuánto ruido mete la
+velocidad— sin escribir una línea de módulo. El instrumento ya existe.
 
-El aviso sirve sólo si llega con tiempo de hacer algo, no cuando ya quedan 5%.
+**Si shuffle entra**, entra como cronómetro + cadencia + simetría, en el mismo
+registro que el carry, y no como evaluador de estilo. Eso es honesto con lo que la
+señal da y no cruza hacia §1.
 
-### Registro de sesión — qué hay que guardar
+### 13.2 trails — aparcado
 
-Hoy el prototipo **no guarda nada**. Lo que tiene que persistir, todo con el mismo
-reloj monótono más un offset a hora de pared para poder alinearlo después:
+Salidas en bicicleta. Aparcado a propósito: no comparte nada con `reps` salvo el
+contenedor de sesión, no usa visión, y su dato duro (GPS, altimetría, potencia)
+es un problema resuelto por diez apps. No se toca hasta que `reps` esté entero.
 
-| dato | formato | nota |
-|---|---|---|
-| video | mp4, **sólo a los fps de inferencia** | ~10 fps, no 30 |
-| landmarks | JSONL, un frame por línea | el mismo formato del lab (§6) |
-| pulsaciones | serie temporal | del módulo cardio, misma sesión |
-| repeticiones y eventos | JSON | inicio/fin de serie, reps, alertas de encuadre |
-
-Grabar a fps de inferencia y sólo durante las series es lo que hace viable el
-tamaño: 720p a 10 fps son del orden de 150–200 MB por sesión, contra los ~13 GB
-de grabar 90 minutos a 30 fps.
-
-Dos caminos para bajar los fps de grabación, por decidir midiendo: restringir
-`frameRate` en el track de `getUserMedia` (afecta también al preview), o
-`canvas.captureStream(10)` (obliga a dibujar el frame de video en el canvas, que
-hoy no se hace porque el overlay es transparente).
-
-### Segunda cámara y hardware semi-dedicado
+### 13.3 Segunda cámara y hardware semi-dedicado
 
 Varios chequeos de forma exigen vista frontal (valgo, rotación, inclinación
 lateral) y otros exigen perfil (profundidad, línea del cuerpo). Con un solo
@@ -432,69 +549,42 @@ descartado**: es fricción justo en el momento en que está entrenando, y a 3 m 
 distancia. La app se adapta a dónde está el teléfono, no al revés.
 
 Si el producto evoluciona hacia **hardware semi-dedicado** —un soporte fijo, o un
-teléfono viejo montado en el lugar— entonces sí entra un segundo punto de vista,
-y con él los chequeos que hoy quedan fuera. Es conversación de otra etapa; se
-anota para no perder por qué el catálogo de chequeos arranca incompleto.
+teléfono viejo montado en el lugar— entonces sí entra un segundo punto de vista, y
+con él los chequeos que hoy quedan fuera. Es conversación de otra etapa; se anota
+para no perder por qué el catálogo de chequeos arranca incompleto.
 
-### Estilo de iconos
+## Apéndice A. Lo que se probó y se descartó
 
-El tacómetro actual (`mipmap-*/ic_launcher_foreground.png`) es un icono
-renderizado con volumen: bisel cromado, esfera oscura, arco de color, aguja.
-Los iconos de línea plana que dibujé están en otro registro y no combinan.
+Una línea por cosa. El detalle está en el git.
 
-Nota de implementación: el launcher **no** usa vector drawables. `ic_launcher.xml`
-es sólo el envoltorio `adaptive-icon`; el dibujo son PNG por densidad en
-`mipmap-hdpi` … `mipmap-xxxhdpi`, sobre fondo sólido `#0E0F12`.
+| se probó | qué pasó | dónde quedó la lección |
+|---|---|---|
+| Normalizar `hipNorm` por la pierna medida cuadro a cuadro | El escorzo cancelaba la señal: 0 de 21 | §3.1 |
+| Calibrar el reposo de la sentadilla por percentiles del video completo | Tomaba como reposo el caminar entre series | §3.1 |
+| Reemplazarlo por ventana móvil causal de 30 s | Tapaba el síntoma; el problema era la normalización | §3.1 |
+| Calibrar la sentadilla, en general | Innecesario, y metía estado que el JSONL no transporta | §3.1, §3.4 |
+| Gate de visibilidad sin histéresis | 146 parpadeos, cada uno abortaba una repetición | §3.3 |
+| Un solo umbral por chequeo | Contaba repeticiones que no llegaban a la meta | §3.2 |
+| `core/` en TypeScript | El navegador no lo corre; se pasó a JS con JSDoc | §5 |
+| Migrar la inferencia a Kotlin por rendimiento | Nativo infiere más rápido y rinde menos | §2.3 |
+| Portar `core/` por rendimiento | Cuesta 85 µs por cuadro; menos del 1% del presupuesto | §2.3 |
+| `MediaRecorder` sobre el track de cámara | Escribía la orientación nativa del sensor; se graba el canvas | §5 |
+| Exigir ambos lados del cuerpo en el gate | La plancha pasó de 10% a 81% de frames útiles al elegir el lado visible | `core/signals.js` |
+| Detectar la guiñada para encuadrar | PoseLandmarker no tiene párpados; a 3 m la cara no da | §4 |
+| Precalentar el calibrador del hip thrust con el descanso | Su reposo es abajo y entre series estás de pie: el umbral quedaba inalcanzable 27 s | §3.4 |
+| Aprender el tope del hip thrust de los bloqueos contados | Trinquete sin vuelta: 34 repeticiones bajaron a 8 | `core/exercises.js` |
 
-## 13. Dos umbrales por chequeo: activación y óptimo
+Bugs de la primera sesión ya arreglados: la carrera de `endSession` con la
+escritura en vuelo, el video grabándose a la mitad de la tasa por competencia
+entre el `setInterval` de dibujo y el bucle de inferencia, el modelo que no
+quedaba registrado en el JSONL, y el ANR al guardar (§9, pendiente de
+confirmar en el teléfono). Los que siguen abiertos están en §9.
 
-Todo criterio que consista en alcanzar algo se define con **dos** números, nunca
-con uno:
+## Apéndice B. Qué se rescata de `tupuedes.2023`
 
-- **activación** — a partir de acá *hubo* una repetición y se cuenta. Se elige
-  bajo, con margen amplio sobre el ruido, y su único trabajo es separar el gesto
-  de no hacer nada.
-- **óptimo** — a partir de acá la repetición *alcanzó lo esperado*, y el usuario
-  recibe una señal de logro (un diamante, un tono distinto). No afecta el conteo.
+Se rescata como referencia: el cálculo de ángulos y distancias de
+`pipeline/analyse_pose.py`, el `FullBodyPoseEmbedder`, y el enfoque de ArUco.
 
-Fundirlos en un solo número, que es lo que hacía la primera versión, da la peor
-combinación de las dos: cuenta repeticiones que no llegan a la meta, y si se
-sube el umbral para que la meta signifique algo, deja de contar repeticiones que
-sí ocurrieron. Medido en el gimnasio: con umbral único en 0.62 del rango, las
-tres series contaron 7 de 7 pese a que ninguna repetición de las series 2 y 3
-llegó a la profundidad declarada.
-
-El **óptimo es lo que un entrenador configura por persona** (§14). La activación
-casi nunca se toca: existe margen de sobra y moverla sólo agrega falsos
-positivos o pierde repeticiones.
-
-| ejercicio | señal | activación | óptimo |
-|---|---|---|---|
-| sentadilla | profundidad de cadera | 0.15 | 0.30 |
-| plancha | tiempo sostenido | 5 s | 40 s |
-| carry | tiempo bajo carga | 4 s | por definir |
-| hip thrust | — | — | bloqueado: la señal está corrompida (§8, riesgo 1) |
-
-Los números de la sentadilla salen de datos reales: el piso de ruido, incluido
-el acomodo, no pasa de 0.13, y los picos van de 0.26 a 0.34. La profundidad
-habitual medida es 0.28 y forzando llegó a 0.33, así que 0.30 es una meta
-alcanzable con esfuerzo y no garantizada — que es justo lo que tiene que ser.
-
-## 14. Modelos por persona, desplegados por el entrenador
-
-El destino del producto es una plataforma donde un entrenador identifica las
-fallas de *una* persona y en un par de clics despliega la corrección para ella.
-
-Lo que hace eso viable es que **el "modelo" sean umbrales sobre señales
-interpretables, no pesos aprendidos**. Con lo que un entrenador puede etiquetar
-en una sesión —decenas de repeticiones— no se entrena nada, pero sí se calibra
-un umbral. Y sale mejor: el entrenador ve qué activó, lo ajusta mirando
-ejemplos, y se despliega como configuración y no como un binario opaco.
-
-Un chequeo es entonces: *una señal + activación + óptimo + la vista de cámara
-que exige*. El catálogo de chequeos es el producto; la personalización es elegir
-cuáles y con qué números.
-
-Esto además mantiene el juicio en la persona certificada y a la app en el rol de
-medir y reportar, que es la única forma de estar cerca de este territorio sin
-cruzar a lo que §1 excluye para siempre.
+Se jubila: `models/squat.onnx` y sus notebooks (3 videos de YouTube etiquetados
+por rangos de índice, sin barra, un ángulo), el pipeline de `cvutils`, la UI de
+pygame, el `LabelToCounter` con umbrales en frames, y `mp.solutions.pose`.
