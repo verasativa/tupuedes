@@ -96,6 +96,12 @@ const Platform = (() => {
     async connectHeartRate({ onBpm, onDisconnect, useSaved = false }) {
       if (!BleClient) throw new Error("Soporte Bluetooth no disponible.");
 
+      // Si ya había una conexión viva la soltamos antes de abrir otra. Sin
+      // esto, dos llamadas dejaban dos suscripciones de notificaciones sobre el
+      // mismo dispositivo y cada latido llegaba duplicado. Quien decide si hay
+      // que reconectar o no es HR; acá sólo nos aseguramos de no apilar.
+      if (deviceId) await this.disconnectHeartRate();
+
       if (!initialized) {
         // androidNeverForLocation evita pedir permiso de ubicación en
         // Android 12+: solo escaneamos por servicio, no geolocalizamos.
