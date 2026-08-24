@@ -11,8 +11,69 @@
  * Estado global
  * ------------------------------------------------------------------ */
 
+/**
+ * Lo que dura una sesión y nada más. Sale aparte porque "Nuevo entrenamiento"
+ * dejó de ser `location.reload()`: sin recargar el documento hay que saber
+ * exactamente qué se borra y qué sobrevive. Sobreviven el nombre, el perfil,
+ * la configuración y el sensor; se va todo lo demás.
+ */
+function freshSession() {
+  return {
+    sessionId: null,
+
+    started: false,
+    paused: false,
+    finished: false,
+
+    totalElapsedSec: 0,
+    seriesIndex: 1, // 1-based
+    phase: "warmup", // 'warmup' | 'push' | 'recovery' | 'cooldown' | 'done'
+    remainingPushSec: 0,
+    recoveryElapsedSec: 0,
+
+    // Calentamiento / subida a la zona antes de cada serie.
+    warmupElapsedSec: 0, // reloj de pared, lo que se muestra
+    warmupAboveGreenSec: 0, // lo que abre la puerta (ver WARMUP_MIN_SEC)
+    warmupMinSec: 0, // 0 en las series 2+: ahí solo se etiqueta, no se exige
+
+    // Cola post-esfuerzo para medir recuperación de pulso.
+    cooldownRemainingSec: 0,
+    hrrStartBpm: null,
+    hrr60: null,
+
+    currentBpm: null,
+    overLimit: false,
+    inZone: false, // en zona de trabajo, filtrado (ver updateZoneState)
+    sensorConnected: false,
+
+    // Cambios de zona a la espera de confirmarse, para no parpadear en el borde.
+    pendingZone: { want: null, n: 0 },
+    pendingLimit: { want: null, n: 0 },
+
+    // Ventana corta de lecturas {t, bpm} para estimar hacia dónde va el pulso.
+    bpmHistory: [],
+    // Aviso anticipado vigente ('up' | 'down' | null) y hasta cuándo se sostiene.
+    trendHint: { kind: null, untilMs: 0 },
+
+    // lecturas del bloque actual de serie, para calcular max/avg al cerrarla
+    seriesReadings: [],
+    // buffer para mandar al backend en batch
+    pendingReadings: [],
+
+    // resumen para pantalla final
+    seriesSummaries: [],
+
+    tickIntervalId: null,
+    flushIntervalId: null,
+    sessionStartMs: null,
+    pausedAtMs: null,
+    pausedAccumMs: 0,
+  };
+}
+
 const state = {
   name: "",
+  deviceName: null,
   seriesCount: 6,
   seriesDurationSec: 300,
   green: 132, // piso verde (bajo esto el dial va sin color)
@@ -22,58 +83,9 @@ const state = {
   gaugeMin: 100,
   gaugeMax: 185,
 
-  sessionId: null,
-  deviceName: null,
-
-  started: false,
-  paused: false,
-  finished: false,
-
   profile: null, // {birth_year, weight_kg, hormonal, vo2max, vo2max_source}
 
-  totalElapsedSec: 0,
-  seriesIndex: 1, // 1-based
-  phase: "warmup", // 'warmup' | 'push' | 'recovery' | 'cooldown' | 'done'
-  remainingPushSec: 0,
-  recoveryElapsedSec: 0,
-
-  // Calentamiento / subida a la zona antes de cada serie.
-  warmupElapsedSec: 0, // reloj de pared, lo que se muestra
-  warmupAboveGreenSec: 0, // lo que abre la puerta (ver WARMUP_MIN_SEC)
-  warmupMinSec: 0, // 0 en las series 2+: ahí solo se etiqueta, no se exige
-
-  // Cola post-esfuerzo para medir recuperación de pulso.
-  cooldownRemainingSec: 0,
-  hrrStartBpm: null,
-  hrr60: null,
-
-  currentBpm: null,
-  overLimit: false,
-  inZone: false, // en zona de trabajo, filtrado (ver updateZoneState)
-  sensorConnected: false,
-
-  // Cambios de zona a la espera de confirmarse, para no parpadear en el borde.
-  pendingZone: { want: null, n: 0 },
-  pendingLimit: { want: null, n: 0 },
-
-  // Ventana corta de lecturas {t, bpm} para estimar hacia dónde va el pulso.
-  bpmHistory: [],
-  // Aviso anticipado vigente ('up' | 'down' | null) y hasta cuándo se sostiene.
-  trendHint: { kind: null, untilMs: 0 },
-
-  // lecturas del bloque actual de serie, para calcular max/avg al cerrarla
-  seriesReadings: [],
-  // buffer para mandar al backend en batch
-  pendingReadings: [],
-
-  // resumen para pantalla final
-  seriesSummaries: [],
-
-  tickIntervalId: null,
-  flushIntervalId: null,
-  sessionStartMs: null,
-  pausedAtMs: null,
-  pausedAccumMs: 0,
+  ...freshSession(),
 };
 
 /* ------------------------------------------------------------------ *
@@ -95,10 +107,63 @@ document.addEventListener("visibilitychange", () => {
  * Navegación entre pantallas
  * ------------------------------------------------------------------ */
 
-function showScreen(id) {
-  document.querySelectorAll(".screen").forEach((el) => el.classList.remove("active"));
-  document.getElementById(id).classList.add("active");
-}
+// Quién es cada pantalla y qué pasa al salir de ella. El resto de este archivo
+// sólo llama a Nav.go / Nav.back: la barra superior, el botón físico de Android
+// y el "Nuevo entrenamiento" pasan todos por acá.
+Nav.on("screen-home", { bar: false });
+Nav.on("screen-settings", { title: "Ajustes", enter: refreshSettingsMenu });
+Nav.on("screen-reps-advanced", { title: "Reps · avanzado" });
+Nav.on("screen-sessions", { title: "Sesiones", enter: renderSessions });
+Nav.on("screen-reps-summary", { title: "Reps" });
+
+/**
+ * El mismo formulario sirve para dos cosas, y lo que las distingue es de dónde
+ * llegaste — que la pila ya sabe, sin que nadie tenga que pasar un flag.
+ * Viniendo del home es el primer paso del asistente de cardio y sigue a la
+ * configuración; desde Ajustes o desde el propio asistente es una edición y
+ * vuelve a donde estabas.
+ */
+// Sólo por la procedencia, no por si ya hay nombre: para cuando corre el botón
+// el nombre acaba de asignarse, y mirarlo daría siempre "no es onboarding".
+// Desde el home sólo se llega acá por la tile de Cardio sin nombre guardado;
+// la de Ajustes va a screen-settings.
+const perfilEsOnboarding = () => Nav.under === "screen-home";
+
+Nav.on("screen-profile", {
+  title: "Mis datos",
+  enter: () => {
+    document.getElementById("btn-profile-next").textContent = perfilEsOnboarding()
+      ? "Siguiente"
+      : "Listo";
+  },
+});
+Nav.on("screen-config", { title: "Configura tu entrenamiento" });
+// La misma pantalla sirve de compuerta del asistente de cardio y de destino
+// del chip de la barra. Lo que cambia es si ofrece empezar a entrenar: llegando
+// desde el chip, "Empezar entrenamiento" no significa nada.
+Nav.on("screen-connect", {
+  title: "Sensor",
+  enter: () => {
+    const esCompuerta = Nav.under === "screen-config";
+    document.getElementById("btn-start").hidden = !esCompuerta;
+    // Con banda ya emparejada se intenta sola: llegas acá porque el intento de
+    // fondo falló, o porque nunca la habías emparejado. En el primer caso lo
+    // que hace falta es reintentar, no volver a elegirla de una lista.
+    autoConnectSavedSensor();
+  },
+});
+Nav.on("screen-summary", { title: "Resumen" });
+
+// Salir del entrenamiento por atrás es lo mismo que apretar Terminar, así que
+// pregunta lo mismo. Sin esta guarda, el botón del teléfono abandonaba la
+// sesión a medias y sin cerrarla.
+Nav.on("screen-main", {
+  title: "Entrenamiento",
+  guard: () => state.finished || confirm("¿Terminar el entrenamiento ahora?"),
+  leave: () => {
+    if (!state.finished) finishTraining({ silent: true });
+  },
+});
 
 /* ------------------------------------------------------------------ *
  * Pantalla 1: perfil
@@ -157,14 +222,23 @@ document.getElementById("btn-profile-next").addEventListener("click", () => {
     localStorage.setItem(NAME_KEY, val);
     Profile.save(state.profile);
   }
-  showScreen("screen-config");
+  // Sólo el onboarding avanza. Editando —desde Ajustes o desde el propio
+  // asistente— se vuelve a donde estabas: mandar a la configuración a alguien
+  // que entró a corregirse el peso es exactamente el problema que esto arregla.
+  if (perfilEsOnboarding()) {
+    // replace y no push: ya diste tu nombre, el atrás desde la configuración
+    // va al home y no de vuelta al formulario que acabas de llenar.
+    Nav.go("screen-config", { replace: true });
+  } else {
+    Nav.back();
+  }
 });
 
 // El peso cambia con los meses y el VO₂max aparece después de medírselo: si el
 // perfil se pregunta una sola vez, tiene que haber una vía de vuelta.
 document.getElementById("btn-edit-profile").addEventListener("click", () => {
   fillProfileForm(state.profile);
-  showScreen("screen-profile");
+  Nav.go("screen-profile");
 });
 
 /**
@@ -187,7 +261,13 @@ function bootstrap() {
 }
 
 document.getElementById("tile-cardio").addEventListener("click", () => {
-  showScreen(state.name ? "screen-config" : "screen-profile");
+  // La reconexión sale en segundo plano y sin await: son unos segundos que se
+  // gastan mientras eliges series y zonas, en vez de hacerte esperar mirando
+  // una pantalla de conexión. Si falla, la compuerta de Empezar lo resuelve.
+  if (Platform.savedSensor() && !HR.connected) {
+    HR.connect({ useSaved: true }).catch(() => {});
+  }
+  Nav.go(state.name ? "screen-config" : "screen-profile");
 });
 
 // Los datos de perfil dejaron de ser exclusivos de cardio: el peso y la edad
@@ -197,8 +277,28 @@ document.getElementById("tile-cardio").addEventListener("click", () => {
  * soltarla desde algún lado. Éste es ese lado.
  */
 function refreshHrStatus() {
+  const conectado = Boolean(window.HR && HR.connected);
+
+  // El chip de la barra: visible siempre que haya barra, encendido sólo con
+  // banda. Que se vea apagado es parte del punto — es la vía para conectarla.
+  const chip = document.getElementById("appbar-hr");
+  if (chip) {
+    chip.hidden = false;
+    chip.classList.toggle("on", conectado);
+    document.getElementById("appbar-hr-bpm").textContent =
+      conectado && HR.bpm != null ? String(HR.bpm) : "--";
+    chip.setAttribute(
+      "aria-label",
+      conectado ? `Banda conectada${HR.bpm != null ? `, ${HR.bpm} pulsaciones` : ""}` : "Conectar banda"
+    );
+  }
+
+  // El home no tiene barra, así que ahí el estado sigue yendo en su línea.
+  // Sólo se rearma estando en el home: es innerHTML, y reescribirlo cada dos
+  // segundos desde otra pantalla no le sirve a nadie.
+  if (Nav.current !== "screen-home") return;
   const el = document.getElementById("hr-status");
-  if (!window.HR || !HR.connected) { el.hidden = true; return; }
+  if (!conectado) { el.hidden = true; return; }
   el.hidden = false;
   el.innerHTML = `Sensor conectado${HR.bpm != null ? ` · ${HR.bpm} bpm` : ""} — ` +
     `<button class="link-btn" id="btn-hr-off" style="display:inline;padding:0">soltar</button>`;
@@ -207,18 +307,49 @@ function refreshHrStatus() {
     refreshHrStatus();
   });
 }
+
+// Tocar el chip lleva a la pantalla de sensor, desde cualquier módulo.
+document.getElementById("appbar-hr").addEventListener("click", () => {
+  Nav.go("screen-connect");
+});
+// El chip sigue a las lecturas y a los cambios de pantalla. El sondeo queda
+// sólo para el home, que muestra el bpm y no tiene barra que actualizar.
+HR.subscribe(() => refreshHrStatus());
+document.addEventListener("nav:paint", () => refreshHrStatus());
 setInterval(() => {
-  if (document.getElementById("screen-home").classList.contains("active")) refreshHrStatus();
+  if (Nav.current === "screen-home") refreshHrStatus();
 }, 2000);
 
 for (const b of document.querySelectorAll(".btn-home")) {
-  b.addEventListener("click", () => showScreen("screen-home"));
+  b.addEventListener("click", () => Nav.home());
 }
 
 document.getElementById("tile-settings").addEventListener("click", () => {
-  fillProfileForm(state.profile);
-  showScreen("screen-profile");
+  Nav.go("screen-settings");
 });
+
+/** El submenú dice de un vistazo qué hay conectado, sin tener que entrar. */
+function refreshSettingsMenu() {
+  document.getElementById("set-sensor-sub").textContent =
+    window.HR && HR.connected ? `conectado · ${HR.name || "banda"}` : "banda de pulso";
+}
+
+document.getElementById("set-profile").addEventListener("click", () => {
+  fillProfileForm(state.profile);
+  Nav.go("screen-profile");
+});
+document.getElementById("set-sensor").addEventListener("click", () => {
+  Nav.go("screen-connect");
+});
+document.getElementById("set-sessions").addEventListener("click", () => {
+  Nav.go("screen-sessions");
+});
+document.getElementById("set-reps").addEventListener("click", () => {
+  Nav.go("screen-reps-advanced");
+});
+for (const id of ["btn-summary-sessions", "btn-reps-sessions"]) {
+  document.getElementById(id).addEventListener("click", () => Nav.go("screen-sessions"));
+}
 
 /* ------------------------------------------------------------------ *
  * Pantalla 2: configuración
@@ -301,8 +432,14 @@ document.getElementById("btn-config-next").addEventListener("click", () => {
   // verdad usaste, no lo que tipeaste y corregiste.
   saveConfig();
 
-  showScreen("screen-connect");
-  autoConnectSavedSensor();
+  // Conectar dejó de ser un paso del asistente y pasó a ser una compuerta.
+  // Con la banda puesta —por ejemplo si vienes de reps— nunca ves la pantalla
+  // de conexión: el asistente baja de tres pasos a uno.
+  if (HR.connected) {
+    startTraining();
+    return;
+  }
+  Nav.go("screen-connect");
 });
 
 /* ------------------------------------------------------------------ *
@@ -340,6 +477,11 @@ async function autoConnectSavedSensor() {
   }
 }
 
+/**
+ * Cardio ya no abre la conexión por su cuenta: se la pide a HR, que es el único
+ * que habla con Platform. Las lecturas y los cambios de estado llegan por las
+ * suscripciones de más abajo, no por callbacks de esta llamada.
+ */
 async function connectBluetooth({ useSaved = false, quiet = false } = {}) {
   const statusEl = document.getElementById("connect-status");
   const saved = useSaved ? Platform.savedSensor() : null;
@@ -347,11 +489,7 @@ async function connectBluetooth({ useSaved = false, quiet = false } = {}) {
     statusEl.textContent = saved
       ? `Conectando a ${saved.name}...`
       : "Buscando sensores...";
-    const name = await Platform.connectHeartRate({
-      onBpm: handleNewBpm,
-      onDisconnect: onBluetoothDisconnected,
-      useSaved,
-    });
+    const name = await HR.connect({ useSaved });
     state.deviceName = name;
 
     statusEl.textContent = `Conectado a ${name}. ¡Listo!`;
@@ -416,7 +554,9 @@ async function startTraining() {
   Platform.keepAwake();
   buildGauge();
   buildSeriesProgress();
-  showScreen("screen-main");
+  // reset: desde acá el atrás va al home. Volver a la configuración a mitad de
+  // entrenamiento no significa nada, y volver a la pantalla de conexión menos.
+  Nav.go("screen-main", { reset: true });
 
   state.tickIntervalId = setInterval(tick, 1000);
   state.flushIntervalId = setInterval(flushReadings, 5000);
@@ -451,24 +591,40 @@ document.getElementById("btn-finish").addEventListener("click", () => {
   if (confirm("¿Terminar el entrenamiento ahora?")) finishTraining();
 });
 
-document.getElementById("btn-restart").addEventListener("click", () => location.reload());
+/**
+ * "Nuevo entrenamiento" era `location.reload()`. Funcionaba porque recargar
+ * bota todo el estado, pero también botaba la conexión de la banda y volvía a
+ * arrancar la app entera. Ahora se limpia lo que dura una sesión y nada más.
+ */
+document.getElementById("btn-restart").addEventListener("click", () => {
+  clearInterval(state.tickIntervalId);
+  clearInterval(state.flushIntervalId);
+  Object.assign(state, freshSession());
+  state.remainingPushSec = state.seriesDurationSec;
+  document.getElementById("btn-pause").textContent = "Pausar";
+  document.getElementById("export-status").textContent = "";
+  document.getElementById("bpm-value").textContent = "--";
+  fillConfigForm();
+  Nav.go("screen-config", { reset: true });
+});
 
 document.getElementById("btn-export").addEventListener("click", async () => {
   const statusEl = document.getElementById("export-status");
-  const data = Store.exportAll({
-    includeProfile: document.getElementById("chk-export-profile").checked,
-  });
-  if (!data.sessions.length) {
-    statusEl.textContent = "Todavía no hay sesiones guardadas.";
-    return;
-  }
-  const stamp = new Date().toISOString().slice(0, 10);
   try {
     statusEl.textContent = "Preparando...";
+    const data = await Store.exportAll({
+      includeProfile: document.getElementById("chk-export-profile").checked,
+    });
+    const total = data.sessions.length + data.reps.length;
+    if (!total) {
+      statusEl.textContent = "Todavía no hay sesiones guardadas.";
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
     // exportJSON serializa por dentro: acá va el objeto, no el texto.
-    const file = await Platform.exportJSON(`bpm-dash-${stamp}.json`, data);
+    const file = await Platform.exportJSON(`tupuedes-${stamp}.json`, data);
     statusEl.textContent =
-      `${data.sessions.length} sesión(es) · ${Store.usageKB()} KB · ${file}`;
+      `${data.sessions.length} de cardio y ${data.reps.length} de reps · ${file}`;
   } catch (err) {
     console.error(err);
     statusEl.textContent = "No se pudo exportar: " + err.message;
@@ -476,8 +632,112 @@ document.getElementById("btn-export").addEventListener("click", async () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Recepción de BPM
+ * Historial
  * ------------------------------------------------------------------ */
+
+const KB = 1024, MB = 1024 * 1024;
+function formatBytes(b) {
+  if (!b) return "0 KB";
+  return b >= MB ? `${(b / MB).toFixed(1)} MB` : `${Math.round(b / KB)} KB`;
+}
+
+function fechaCorta(seg) {
+  if (!seg) return "sin fecha";
+  return new Date(seg * 1000).toLocaleDateString("es-CL", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/** Una tarjeta por sesión, con la misma forma para las dos clases. */
+function sessionCard(fila, onBorrar) {
+  const card = document.createElement("div");
+  card.className = "session-card";
+
+  const esReps = fila.tipo === "reps";
+  const detalle = esReps
+    ? [
+        `${fila.series} serie(s)`,
+        fila.reps ? `${fila.reps} reps` : null,
+        fila.bytes ? formatBytes(fila.bytes) : null,
+      ]
+    : [
+        `${fila.series}/${fila.series_objetivo || "?"} series`,
+        fila.max_bpm ? `máx ${Math.round(fila.max_bpm)} bpm` : null,
+        fila.duracion_sec ? formatTime(fila.duracion_sec) : null,
+      ];
+
+  const head = document.createElement("div");
+  head.className = "session-head";
+  head.innerHTML =
+    `<span class="session-tipo ${esReps ? "es-reps" : "es-cardio"}">${esReps ? "Reps" : "Cardio"}</span>` +
+    `<span class="session-fecha">${fechaCorta(fila.created_at)}</span>`;
+  card.appendChild(head);
+
+  const det = document.createElement("div");
+  det.className = "session-detalle";
+  det.textContent = detalle.filter(Boolean).join(" · ");
+  card.appendChild(det);
+
+  // Lo que no salió bien se dice acá y no en un aviso que se borra solo.
+  const avisos = [];
+  if (fila.sinGuardar) avisos.push(`${fila.sinGuardar} serie(s) sin guardar`);
+  if (fila.incompleta) avisos.push("quedó a medias");
+  if (fila.legacy) avisos.push("guardada en el almacenamiento viejo");
+  if (avisos.length) {
+    const w = document.createElement("div");
+    w.className = "session-aviso";
+    w.textContent = avisos.join(" · ");
+    card.appendChild(w);
+  }
+
+  const del = document.createElement("button");
+  del.className = "link-btn session-borrar";
+  del.textContent = "Borrar";
+  del.addEventListener("click", async () => {
+    if (!confirm("¿Borrar esta sesión? No se puede deshacer.")) return;
+    del.disabled = true;
+    del.textContent = "Borrando…";
+    if (await Store.remove(fila)) onBorrar();
+    else { del.disabled = false; del.textContent = "Borrar"; }
+  });
+  card.appendChild(del);
+
+  return card;
+}
+
+async function renderSessions() {
+  const cont = document.getElementById("sessions-list");
+  const uso = document.getElementById("sessions-usage");
+  cont.innerHTML = "";
+  uso.textContent = "Calculando…";
+
+  const filas = await Store.listAll();
+  document.getElementById("sessions-empty").hidden = filas.length > 0;
+
+  for (const fila of filas) cont.appendChild(sessionCard(fila, renderSessions));
+
+  const bytes = await Store.usage();
+  const viejas = Store.legacyCount();
+  uso.textContent =
+    `${filas.length} sesión(es) · ${formatBytes(bytes)} ocupados` +
+    (viejas ? ` · ${viejas} en el almacenamiento viejo del navegador` : "");
+  document.getElementById("set-sessions-sub").textContent =
+    filas.length ? `${filas.length} · ${formatBytes(bytes)}` : "historial y espacio";
+}
+
+/* ------------------------------------------------------------------ *
+ * Recepción de BPM
+ *
+ * Una sola suscripción para toda la vida de la app, no una por pantalla de
+ * conexión: la banda sobrevive a los módulos y las lecturas tienen que seguir
+ * llegando aunque hayas terminado el entrenamiento y te hayas ido a reps.
+ * ------------------------------------------------------------------ */
+
+HR.subscribe(handleNewBpm);
+HR.onStatus(({ connected }) => {
+  if (!connected) onBluetoothDisconnected();
+  refreshHrStatus();
+});
 
 function handleNewBpm(bpm) {
   state.currentBpm = bpm;
@@ -696,13 +956,23 @@ function flushReadings() {
   if (!state.pendingReadings.length || !state.sessionId) return;
   const batch = state.pendingReadings.splice(0, state.pendingReadings.length);
   if (!Store.addReadings(state.sessionId, batch)) {
-    // Solo falla si el almacenamiento está lleno. Devolvemos el lote al buffer
-    // para no perderlo y avisamos, en vez de seguir como si nada.
+    // Ya no falla por disco: las lecturas entran a memoria y de ahí bajan solas.
+    // Esto sólo pasa si la sesión en curso no es la que creímos, así que el
+    // lote vuelve al buffer en vez de perderse.
     state.pendingReadings.unshift(...batch);
-    document.getElementById("phase-message").textContent =
-      "⚠ No se pudo guardar: almacenamiento lleno. Exporta y borra sesiones viejas.";
   }
 }
+
+/**
+ * Que fallar se vea. Antes sólo el volcado de lecturas avisaba, y crear la
+ * sesión, cerrar una serie y terminar se tragaban el error en silencio.
+ */
+Store.onError(({ contexto }) => {
+  const msg = `⚠ ${contexto}. Libera espacio en Ajustes › Sesiones.`;
+  const destino = Nav.current === "screen-main" ? "phase-message" : "export-status";
+  const el = document.getElementById(destino);
+  if (el) el.textContent = msg;
+});
 
 /* ------------------------------------------------------------------ *
  * Máquina de estados:
@@ -956,7 +1226,26 @@ function advanceAfterRecovery() {
  *
  * Un segmento por serie. El "Serie 3/5" de arriba dice dónde vas pero no
  * cuánto falta en total; esto se lee de un vistazo sin hacer la cuenta.
+ *
+ * La lógica avanza a 1 Hz, pero el dibujo no tiene por qué: a 1 Hz el número
+ * grande daba un salto seco por segundo. Se separa entonces el valor real
+ * (`spTargets`, lo que dice el estado) del dibujado (`spShown`, que lo
+ * persigue frame a frame). El dibujado va siempre por DETRÁS: nunca adelanta
+ * progreso que todavía no ocurrió, que es lo que pasaría interpolando hacia
+ * adelante — el cronómetro de serie solo corre si estás en zona, así que
+ * predecir el segundo siguiente obligaría a devolverse cuando te sales.
  * ------------------------------------------------------------------ */
+
+// Constante de tiempo del alcance: más alto, más suave y más atrasado. El
+// número no gana nada por encima de esto — con dos decimales su techo son ~5.5
+// cambios por segundo (6 series de 5 min mueven 0.056 puntos/s) y a 0.25 s ya
+// se llega, con ~1 s de atraso sobre el valor real.
+const SP_TAU_SEC = 0.25;
+
+let spTargets = []; // pct real de cada segmento
+let spShown = []; // pct dibujado, persiguiendo al anterior
+let spRafId = null;
+let spLastFrameMs = 0;
 
 function buildSeriesProgress() {
   const bar = document.getElementById("series-progress");
@@ -969,17 +1258,21 @@ function buildSeriesProgress() {
     seg.appendChild(fill);
     bar.appendChild(seg);
   }
+  // Sesión nueva: sin animación de arrastre desde lo que hubiera antes.
+  if (spRafId !== null) { cancelAnimationFrame(spRafId); spRafId = null; }
+  spTargets = new Array(state.seriesCount).fill(0);
+  spShown = new Array(state.seriesCount).fill(0);
   updateSeriesProgress();
+  paintSeriesProgress();
 }
 
+/** Recalcula el valor real de cada segmento y despierta el dibujo. */
 function updateSeriesProgress() {
   const bar = document.getElementById("series-progress");
   const segs = bar.children;
-  let done = 0; // series equivalentes completadas, con decimales
   for (let i = 0; i < segs.length; i++) {
     const idx = i + 1; // las series son 1-based
     const seg = segs[i];
-    const fill = seg.firstChild;
 
     let pct;
     if (idx < state.seriesIndex) pct = 100;
@@ -995,17 +1288,60 @@ function updateSeriesProgress() {
       pct = 100;
     }
 
-    fill.style.width = pct + "%";
+    spTargets[i] = pct;
     seg.classList.toggle("current", idx === state.seriesIndex && state.phase !== "done");
     seg.classList.toggle("recovery", idx === state.seriesIndex && state.phase === "recovery");
     seg.classList.toggle("warmup", idx === state.seriesIndex && state.phase === "warmup");
+  }
+  startProgressRender();
+}
+
+function paintSeriesProgress() {
+  const segs = document.getElementById("series-progress").children;
+  let done = 0; // series equivalentes completadas, con decimales
+  for (let i = 0; i < segs.length; i++) {
+    const pct = spShown[i] || 0;
+    segs[i].firstChild.style.width = pct + "%";
     done += pct / 100;
   }
 
   // Se suma de los mismos porcentajes que pintan los segmentos, así el número
   // no puede discrepar de la barra.
   const total = segs.length ? (100 * done) / segs.length : 0;
-  document.getElementById("progress-pct").textContent = total.toFixed(1) + "%";
+  document.getElementById("progress-pct").textContent = total.toFixed(2) + "%";
+}
+
+function startProgressRender() {
+  if (spRafId !== null) return;
+  spLastFrameMs = performance.now();
+  spRafId = requestAnimationFrame(stepProgressRender);
+}
+
+function stepProgressRender(nowMs) {
+  const dt = (nowMs - spLastFrameMs) / 1000;
+  spLastFrameMs = nowMs;
+  // Volviendo de segundo plano el rAF estuvo detenido: animar un salto de
+  // minutos no suaviza nada, se salta al valor real.
+  const jump = dt > 1;
+  const k = 1 - Math.exp(-dt / SP_TAU_SEC);
+
+  let moving = false;
+  for (let i = 0; i < spShown.length; i++) {
+    const diff = spTargets[i] - spShown[i];
+    // Bajo medio punto por mil el número (dos decimales) ya no cambiaría:
+    // seguir persiguiendo asintóticamente solo gastaría frames.
+    if (jump || Math.abs(diff) < 0.005) {
+      spShown[i] = spTargets[i];
+    } else {
+      spShown[i] += diff * k;
+      moving = true;
+    }
+  }
+  paintSeriesProgress();
+
+  // Se apaga solo al llegar; el tick siguiente lo vuelve a encender si hay algo
+  // nuevo que alcanzar. Así no queda un rAF girando toda la sesión.
+  spRafId = moving ? requestAnimationFrame(stepProgressRender) : null;
 }
 
 function updateSeriesLabel() {
@@ -1167,7 +1503,14 @@ function updateIndicatorAndAlert() {
  * Fin del entrenamiento
  * ------------------------------------------------------------------ */
 
-function finishTraining() {
+/**
+ * @param {{silent?: boolean}} [opts] `silent` cierra y guarda la sesión pero no
+ *   navega al resumen. Es el caso de salir con el botón atrás: la pila ya está
+ *   yéndose a otra parte, y lo que no puede pasar es que la sesión quede
+ *   abierta con los intervalos corriendo.
+ */
+function finishTraining(opts) {
+  const silent = Boolean(opts && opts.silent);
   state.finished = true;
   state.phase = "done";
   clearInterval(state.tickIntervalId);
@@ -1205,7 +1548,7 @@ function finishTraining() {
   });
 
   renderSummaryMetrics();
-  showScreen("screen-summary");
+  if (!silent) Nav.go("screen-summary", { reset: true });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1547,3 +1890,4 @@ function updateNeedle(bpm) {
  * ------------------------------------------------------------------ */
 
 bootstrap();
+Nav.start();
