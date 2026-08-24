@@ -9,6 +9,16 @@ Sincroniza por tiempo, no por índice: el video sale de `canvas.captureStream`
 y los landmarks del bucle de inferencia, que son dos relojes distintos y
 derivan. Cada frame del video se empareja con el tick más cercano en el tiempo.
 
+El tiempo de cada cuadro sale de `videoT` del .json de la serie, que es cuándo
+se dibujó de verdad. Antes se asumía que el video empezaba junto con el primer
+tick —`t0 = ticks[0]["t"]`— y no es cierto: el grabador arranca después, entre
+123 y 162 ms según la serie. Con esa suposición cada cuadro se emparejaba con un
+tick ~150 ms anterior, y el esqueleto salía siempre atrasado cuadro y medio.
+Medido reextrayendo los landmarks del propio webm y correlacionando velocidades
+contra los del teléfono: el desfase de contenido es de -13 ms de media, o sea
+cero dentro de la resolución del método. Todo el atraso que se veía lo ponía
+este archivo.
+
 Uso:  python3 lab/render_sesion.py [--root .] [--sesion <id>] [--jobs 4]
 """
 import argparse
@@ -60,7 +70,15 @@ def render(job):
     ticks = read_jsonl(states)
     if not ticks:
         return f"{jsonl.stem}: sin ticks"
-    t0 = ticks[0]["t"]
+
+    # Reloj del video. `videoT[k]` es cuándo se dibujó el cuadro k, en el mismo
+    # reloj monótono que los ticks. Si falta —series viejas— se cae al supuesto
+    # de antes, que es el que introduce el atraso.
+    meta_path = jsonl.with_suffix(".json")
+    video_t = []
+    if meta_path.exists():
+        video_t = json.loads(meta_path.read_text()).get("videoT") or []
+    t0 = video_t[0] if video_t else ticks[0]["t"]
 
     cap = cv2.VideoCapture(str(webm))
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -80,8 +98,14 @@ def render(job):
         ok, frame = cap.read()
         if not ok:
             break
-        pos = cap.get(cv2.CAP_PROP_POS_MSEC)
-        k = emparejar(ticks, t0 + pos)
+        # El índice manda sobre POS_MSEC cuando hay `videoT`: es el tiempo que
+        # el grabador anotó al dibujar, sin pasar por los timestamps del
+        # contenedor. Más allá de lo anotado se extrapola a la tasa nominal.
+        if video_t:
+            momento = video_t[n] if n < len(video_t) else video_t[-1] + (n - len(video_t) + 1) * 100
+        else:
+            momento = t0 + cap.get(cv2.CAP_PROP_POS_MSEC)
+        k = emparejar(ticks, momento)
         t = ticks[k]
         lm = lms[k] if k < len(lms) else None
         if lm and lm.get("ok"):

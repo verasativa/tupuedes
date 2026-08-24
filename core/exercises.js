@@ -46,7 +46,7 @@ export function configFor(exercise, opts = {}) {
       // minHoldMs es la ACTIVACIÓN: menos que eso es entrar y salir de posición,
       // no una plancha. optimoMs es el objetivo que dispara la señal de logro.
       onMs: 800, offMs: 800, minHoldMs: 5000,
-      optimoMs: opts.optimoMs ?? 40000,
+      optimoMs: opts.optimoMs ?? 45000,
       // bodyIncl distingue plancha de estar de pie: de pie ~0, plancha ~90.
       predicate: (s) => s.bodyIncl > 55 && s.bodyLine > 150,
     };
@@ -59,6 +59,7 @@ export function configFor(exercise, opts = {}) {
     return {
       kind: 'hold', ...GATE, visMin: 0.5, visDrop: 0.35,
       onMs: 1200, offMs: 1200, minHoldMs: 4000,
+      optimoMs: opts.optimoMs ?? 45000,
       predicate: (s) => s.bodyIncl < 35 && Number.isFinite(s.lean),
       observe: (s) => stepper.step(s.feetDy),
       stepper,
@@ -67,6 +68,20 @@ export function configFor(exercise, opts = {}) {
   if (exercise === 'hipthrust') {
     // El reposo del hip thrust es abajo y el extremo es el bloqueo: percentil
     // bajo como reposo, y el objetivo son 55 grados más de extensión.
+    //
+    // Se intentó reemplazar ese objetivo fijo por un tope APRENDIDO de los
+    // bloqueos reales, para poder exigir "el tope menos un margen chico" y así
+    // descartar de raíz el tirón de desbloqueo y el de rebloqueo que enmarcan
+    // la serie. No funciona, y el motivo vale la pena anotarlo: aprender el
+    // tope sólo de repeticiones CONTADAS es un trinquete sin vuelta. La primera
+    // repetición fija el tope en su bloqueo; las siguientes, que llegan un poco
+    // más abajo, dejan de contar; y como sólo aportan tope las que cuentan, la
+    // escala nunca vuelve a bajar. Medido sobre las nueve series de hip thrust
+    // grabadas: 34 repeticiones con esto, 8 con el tope aprendido.
+    //
+    // El supuesto de fondo es el que falla. El bloqueo no es repetible: dentro
+    // de UNA serie el ángulo de cadera en el tope va de 133 a 164 grados. Un
+    // objetivo fijo no persigue esa dispersión, y por eso aguanta.
     const cal = new Calibrator({ mode: 'offset', pZero: 15, offset: 55, minSamples: 10 });
     return {
       kind: 'reps', ...GATE,
@@ -76,8 +91,14 @@ export function configFor(exercise, opts = {}) {
       minROM: 0.55, minMs: 600, maxMs: 15000,
       optimo: 1.0,
       calibrator: cal,
+      // El tirón de desbloqueo no necesita regla propia: la máquina arranca en
+      // FUERA y sólo se arma cuando el esfuerzo baja de `exit`, o sea cuando ya
+      // bajaste la cadera al reposo. El tirón sale desde la barra apoyada, no
+      // desde abajo, así que no la encuentra armada. Lo que lo hacía contar era
+      // el calibrador precalentado del descanso, y eso se sacó de la app.
     };
   }
+
   // Sentadilla. El esfuerzo se expresa en fracción del ÓPTIMO: 1.0 es haber
   // llegado a la profundidad objetivo, y puede pasarse de 1. Así el umbral de
   // logro es siempre 1.0 sea cual sea la meta configurada, y cambiar la meta no

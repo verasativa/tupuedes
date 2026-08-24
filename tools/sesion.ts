@@ -40,7 +40,7 @@ console.log(`    fuera del cuadro  : ${top(oob)}`);
 
 // --- conteo
 const stream = new SignalStream(hdr.exercise, W, H);
-const cfg = configFor(hdr.exercise);
+const cfg = configFor(hdr.exercise, hdr.cfg ?? {});
 const m = new Machine(cfg);
 const eff: number[] = [], hn: number[] = [];
 for (const f of frames) {

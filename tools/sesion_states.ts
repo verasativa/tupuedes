@@ -20,7 +20,9 @@ export function procesar(jsonl: string) {
   if (!frames.length) return null;
   const [W, H] = dims(hdr);
   const stream = new SignalStream(hdr.exercise, W, H);
-  const cfg = configFor(hdr.exercise);
+  // Los umbrales con que corrió la app, si el header los trae. Sin esto se
+  // reprocesa con los valores por defecto y se comparan dos cosas distintas.
+  const cfg = configFor(hdr.exercise, hdr.cfg ?? {});
   const m = new Machine(cfg);
 
   const out: string[] = [];
