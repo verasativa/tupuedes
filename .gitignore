@@ -41,3 +41,8 @@ __pycache__/
 # Certificados autofirmados para servirle HTTPS al teléfono en la LAN.
 /bench/.cert.pem
 /bench/.key.pem
+
+# Configuración local de herramientas, no del proyecto.
+.claude/
+.vscode/
+.idea/
