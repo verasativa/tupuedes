@@ -6,10 +6,15 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "vendor": "mkdir -p frontend/vendor && cp node_modules/@capacitor/core/dist/capacitor.js frontend/vendor/capacitor.js && cp node_modules/@capacitor/synapse/dist/synapse.js frontend/vendor/synapse.js && cp node_modules/@capacitor-community/bluetooth-le/dist/plugin.js frontend/vendor/bluetooth-le.js && cp node_modules/@capacitor-community/keep-awake/dist/plugin.js frontend/vendor/keep-awake.js && cp node_modules/@capacitor/filesystem/dist/plugin.js frontend/vendor/filesystem.js && cp node_modules/@capacitor/share/dist/plugin.js frontend/vendor/share.js && cp node_modules/@capacitor/app/dist/plugin.js frontend/vendor/app.js",
-    "sync": "npm run vendor && npm run core && npx cap sync android",
-    "android:build": "npm run sync && cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew assembleDebug",
+    "sync": "npm run vendor && npm run core && npm run models && npm run version && npx cap sync android",
+    "android:build": "npm run sync && cd android && JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk} ./gradlew assembleDebug",
     "android:install": "npm run android:build && adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
-    "core": "mkdir -p frontend/core && cp ../core/*.js frontend/core/"
+    "core": "mkdir -p frontend/core && cp -r ../core/. frontend/core/",
+    "models": "node scripts/modelos.mjs",
+    "version": "node scripts/version.mjs",
+    "version:check": "node scripts/version.mjs --check",
+    "version:bump": "node scripts/version.mjs bump",
+    "android:release": "npm run sync && cd android && JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk} ./gradlew assembleRelease"
   },
   "keywords": [],
   "author": "",

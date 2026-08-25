@@ -1,0 +1,28 @@
+{
+  "_comentario": [
+    "Modelos de MediaPipe Pose Landmarker que van dentro del APK. scripts/modelos.mjs",
+    "los baja acá y verifica el sha256; si no calza, el build se cae.",
+    "",
+    "Las URL versionadas (.../float16/1/...) son inmutables y son las preferidas.",
+    "Para `full` no hay /1/ equivalente: esa ruta sirve un build viejo distinto del",
+    "que medimos, así que apunta a /latest/, que sí es mutable. El sha256 es lo que",
+    "cubre esa diferencia — si Google resubre, el build falla ruidosamente en vez de",
+    "cambiar el APK por debajo.",
+    "",
+    "`heavy` no está a propósito: son 30 MB para el doble de latencia por cuadro y",
+    "en el teléfono nunca se usó. Sigue en el lab, que no tiene presupuesto de",
+    "latencia y lo baja aparte a models/ de la raíz.",
+    "",
+    "Licencia de los pesos: Apache-2.0, igual que el resto de MediaPipe."
+  ],
+  "modelos": {
+    "pose_landmarker_lite.task": {
+      "url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+      "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+    },
+    "pose_landmarker_full.task": {
+      "url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+      "sha256": "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad"
+    }
+  }
+}

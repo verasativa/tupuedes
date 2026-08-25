@@ -95,6 +95,14 @@ async function init({ modelo }) {
   // factory por UMD (`module.exports` / `define`). Traído con `import()` en un
   // worker de módulo ninguna de esas ramas existe y Emscripten muere con
   // "module factory not set". La variante `_module_` exporta como ES module.
+  //
+  // Consecuencia de armarlo a mano: de las cuatro variantes que MediaPipe
+  // publica, ésta es la única que la app puede cargar. `forVisionTasks` compone
+  // el nombre en runtime —`_module` según cómo lo importes, `_nosimd` si el
+  // motor no tiene SIMD— y es el único código que menciona a las otras. Como
+  // acá nunca se llama, las otras tres eran 22 MB inalcanzables dentro del APK
+  // y ya no están en vendor/. Que siempre carguemos el build con SIMD no es
+  // nuevo: sin resolver, `_nosimd` tampoco se elegía antes.
   const fileset = {
     wasmLoaderPath: ruta('vendor/mp/wasm/vision_wasm_module_internal.js'),
     wasmBinaryPath: ruta('vendor/mp/wasm/vision_wasm_module_internal.wasm'),

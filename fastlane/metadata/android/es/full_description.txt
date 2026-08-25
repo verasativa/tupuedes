@@ -1,0 +1,45 @@
+"Tú puedes". Ése es el nombre, y ésa es toda la descripción del trabajo.
+
+Esto empezó como equipamiento de rehabilitación. Después de una lesión grave, lo difícil nunca fue el plan de entrenamiento: fue creer que el plan era sobrevivible. Cualquiera puede escribirte un programa. Casi nada te ayuda a creer que vas a llegar al final.
+
+
+CARDIO — cuánto estás apretando, ahora mismo
+
+Un dial ocupa casi toda la pantalla: una aguja, un color, una zona. No un número que tengas que interpretar desde el otro lado de la sala, a mitad de serie, sin aire y sin lentes.
+
+Debajo, un segmento por serie y un porcentaje. Eso segundo es todo el truco. Un entrenamiento del que llevas un 26,9% es un entrenamiento con un final visible, y un final visible es lo que convierte "ojalá sobreviva a esto" en "voy a terminar esto".
+
+En esa pantalla no hay historial, ni gráficos, ni menú. Nada te invita a mirar hacia otro lado.
+
+La banda de pulso es obligatoria. No "compatible": obligatoria. Tu esfuerzo no se va a deducir de tu muñeca para después disfrazar la deducción de número.
+
+
+REPS — contar, para que tú no tengas que hacerlo
+
+Experimental, y dicho de frente: un teléfono, un trípode, tres metros. Las correcciones de técnica no están listas. Los contadores sí.
+
+Contar suena como lo menos valioso que una app podría hacer por ti. Es al revés. Contar hasta ocho es la única parte de una serie que tu cuerpo no está haciendo, y es la parte que te saca la cabeza de lo que importa: la profundidad, la trayectoria de la barra, si esa rodilla va donde debe. Pásale la cuenta al teléfono y lo que recibes de vuelta no es un número. Es tu atención.
+
+Además guarda la serie: cada repetición, cronometrada, y —si llevas la banda— alineada con tu frecuencia cardíaca, cuadro a cuadro.
+
+
+NUNCA SALE DE TU TELÉFONO
+
+Sin nube. Sin cuenta. Sin registro. La estimación de pose corre en el dispositivo, con MediaPipe.
+
+Los landmarks de pose son datos biométricos: reconstruyen tu silueta y tu forma de moverte. Se tratan igual que el video, o sea que se quedan acá. El video no va a ninguna parte, porque no hay ninguna parte a donde mandarlo.
+
+
+EN QUÉ ESTÁ ESTO DE VERDAD
+
+Funciona — pulso y esfuerzo de la sesión. Conteo de sentadillas: 20 de 21 repeticiones en la primera sesión real de gimnasio. Cronometraje de plancha: 6 de 6.
+
+Todavía no — el conteo de hip thrust, y todas las correcciones de técnica.
+
+Nunca — nada que suene a diagnóstico, a consejo de rehabilitación, o a medicina.
+
+Esa lista es corta a propósito, y honesta a propósito. Una app cuya premisa entera es "tú puedes" no tiene por qué mentirte en nada más.
+
+Esto es una alpha. Las cosas cambian sin aviso, y los datos de una versión pueden no servirle a la siguiente.
+
+Software libre, GPL-3.0.

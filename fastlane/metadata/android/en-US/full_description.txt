@@ -1,0 +1,45 @@
+"Tú puedes" means "you can." That's the name, and that's the entire job description.
+
+This started as rehabilitation equipment. After a major injury the hard part was never the training plan — it was believing the plan was survivable. Anyone can write you a program. Almost nothing helps you believe you will reach the end of it.
+
+
+CARDIO — how hard, right now
+
+A dial takes up most of the screen: a needle, a colour, a zone. Not a number you have to interpret from across the room, mid-set, out of breath, without your glasses.
+
+Underneath it, one segment per set and a percentage. That second one is the whole trick. A workout you are 26.9% through is a workout with a visible end, and a visible end is what turns "I hope I survive this" into "I'm going to finish this."
+
+There is no history, no chart and no menu on that screen. Nothing on it invites you to look away from those two things.
+
+A heart rate strap is required. Not "supported" — required. Your effort is not going to be inferred from your wrist and then dressed up as a number.
+
+
+REPS — counting, so that you don't
+
+Experimental, and said plainly: one phone, one tripod, three metres away. Form checks are not ready. The counters are.
+
+Counting sounds like the least valuable thing an app could do for you. It's the opposite. Counting to eight is the only part of a set your body isn't doing, and it's the part that takes your head away from the parts that matter: depth, bar path, whether that knee is tracking. Hand the counting to the phone and what you get back isn't a number. It's your attention.
+
+It also keeps the set: every rep, timed, and — if you're wearing the strap — lined up against your heart rate, frame by frame.
+
+
+IT NEVER LEAVES YOUR PHONE
+
+No cloud. No account. No sign-up. Pose estimation runs on the device, with MediaPipe.
+
+Pose landmarks are biometric data: they reconstruct your silhouette and your gait. They are treated exactly like the video, which is to say they stay here. The video doesn't go anywhere, because there is nowhere for it to go.
+
+
+WHERE THIS ACTUALLY IS
+
+Works — heart rate and session effort. Squat counting: 20 of 21 reps in the first real gym session. Plank timing: 6 of 6 holds.
+
+Doesn't yet — hip thrust counting, and every form check.
+
+Never will — anything that sounds like diagnosis, rehabilitation advice, or medicine.
+
+That list is short on purpose, and honest on purpose. An app whose entire premise is "you can" has no business lying to you about anything else.
+
+This is an alpha. Things change without warning, and the data from one version may not survive to the next.
+
+Free software, GPL-3.0.

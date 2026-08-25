@@ -5,8 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Tú puedes</title>
 <link rel="stylesheet" href="styles.css" />
+<script src="version.js"></script>
 </head>
 <body>
+
+  <!-- Pantalla de carga.
+       El splash nativo de Android es un PNG estático: se ve mientras arranca la
+       Activity y muere cuando el WebView pinta el primer cuadro. Éste toma la
+       posta desde ahí hasta que la app queda navegable, que es el rato en que
+       antes se veía el home a medio armar. Es también el único lugar del
+       arranque donde cabe decir en qué versión estás sin que estorbe. -->
+  <div id="splash">
+    <h1>Tú puedes</h1>
+    <p id="splash-version"></p>
+  </div>
 
   <!-- La barra es de la app, no de cada pantalla: antes cada una traía su
        propio "← Módulos" escrito a mano y el entrenamiento no traía ninguno.
@@ -71,6 +83,10 @@
       <button class="menu-row" id="set-reps">
         <span class="menu-name">Reps · avanzado</span>
         <span class="menu-sub">modelo, resolución y overlay</span>
+      </button>
+      <button class="menu-row" id="set-about">
+        <span class="menu-name">Acerca de</span>
+        <span class="menu-sub" id="set-about-sub">versión y licencia</span>
       </button>
     </div>
   </section>
@@ -344,18 +360,18 @@
     <select id="r-model">
       <option value="lite">lite</option>
       <option value="full" selected>full</option>
-      <option value="heavy">heavy</option>
     </select>
     <p class="hint">
-      El pesado cuenta mejor y gasta más. A 10 fps sobra para contar: una
-      repetición dura 2 o 3 segundos. Medido en este teléfono, heavy tarda
-      95 ms por cuadro y full 51.
+      El más pesado cuenta mejor y gasta más. A 10 fps sobra para contar: una
+      repetición dura 2 o 3 segundos. Medido en este teléfono, full tarda 51 ms
+      por cuadro; lite baja de ahí y es el que corre en reposo.
       <br><br>
-      Se pasó a full por la latencia, no por el gasto: con heavy en sesión
-      completa el esqueleto en pantalla tiene 203 ms de edad media y 275 en el
-      peor caso, medido sobre catorce series reales. No puedes dibujar una
-      inferencia antes de tenerla, así que la única palanca grande es el
-      modelo. Falta comprobar que full cuente igual de bien.
+      <b>heavy ya no viene en la app.</b> Se había pasado a full por latencia:
+      con heavy en sesión completa el esqueleto en pantalla tenía 203 ms de edad
+      media y 275 en el peor caso, sobre catorce series reales. No puedes dibujar
+      una inferencia antes de tenerla, así que la única palanca grande es el
+      modelo. Como en el teléfono ya no se elegía, sus 30 MB salieron del
+      paquete. El análisis offline del laboratorio lo sigue usando.
     </p>
 
 
@@ -374,15 +390,57 @@
     <p class="hint">Se aplica al arrancar la cámara la próxima vez.</p>
   </section>
 
+  <!-- Acerca de. Lo primero que se pide en un reporte de bug es la versión, y
+       hasta ahora no había ningún lado donde leerla. El canal va aparte del
+       número a propósito: "Alpha" es una promesa sobre la estabilidad, no un
+       dígito más. -->
+  <section id="screen-about" class="screen">
+    <div class="about-hero">
+      <img src="icon-cardio.png" alt="" class="about-ico" />
+      <p class="about-name">Tú puedes</p>
+      <p class="about-version" id="about-version"></p>
+    </div>
+
+    <div class="about-rows">
+      <div class="about-row">
+        <span>Canal</span><span id="about-canal"></span>
+      </div>
+      <div class="about-row">
+        <span>Versión</span><span id="about-numero"></span>
+      </div>
+      <div class="about-row">
+        <span>Build</span><span id="about-build"></span>
+      </div>
+      <div class="about-row">
+        <span>Licencia</span><span>GPL-3.0-only</span>
+      </div>
+    </div>
+
+    <p class="hint">
+      Alpha quiere decir que las cosas cambian sin aviso y que los datos de una
+      versión pueden no servirle a la siguiente. Exporta tus sesiones desde
+      Ajustes · Sesiones si te importan.
+    </p>
+
+    <p class="hint">
+      El conteo por cámara corre entero en este teléfono, con
+      <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker">MediaPipe
+      Pose Landmarker</a> (Apache-2.0). Ni el video ni los landmarks salen del
+      dispositivo.
+    </p>
+  </section>
+
   <script src="vendor/share.js"></script>
 
   <script src="nav.js"></script>
+  <script src="audio.js"></script>
   <script src="platform.js"></script>
   <script src="hr.js"></script>
   <script src="recorder.js"></script>
   <script src="storage.js"></script>
   <script src="profile.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="cardio-core.js"></script>
   <script type="module" src="reps.js"></script>
 </body>
 </html>

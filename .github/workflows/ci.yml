@@ -1,0 +1,45 @@
+# Lo que se revisa en cada push. Nada de esto publica: es la red que hace que
+# el workflow de release no sea la primera vez que alguien compila.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '25'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - run: npm ci
+
+      # version.json manda; frontend/version.js sale de él. Si alguien editó uno
+      # de los dos a mano, la app y el APK mostrarían números distintos, y eso
+      # sólo se descubre cuando llega un reporte de bug con una versión que no
+      # existe. Acá se descubre en el push.
+      - name: La versión no está desfasada
+        run: npm run version:check
+
+      # Los .task ya no viven en el repo. Que el sha256 calce se verifica acá y
+      # no sólo el día del release, porque si Google resube un modelo queremos
+      # enterarnos antes de estar intentando publicar.
+      - name: Los modelos calzan con el lock
+        run: npm run models
+
+      - run: npm run android:build

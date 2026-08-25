@@ -10,6 +10,13 @@ __pycache__/
 /data/raw/
 /data/anotados/
 
+# Lo mismo del lado de la app. Acá vivían cuatro exportaciones reales —tres de
+# sesiones de pulso con nombre y una traza GPS de OpenTracks con 739 puntos— que
+# estuvieron versionadas desde el commit "Estado previo: BPM Dash" y salieron de
+# la historia con git-filter-repo antes de publicar el repo. La copia quedó en
+# ~/Repositories/tupuedes-datos-privados/.
+/app/data/
+
 # Derivados del pipeline: pesados y regenerables desde el video crudo con
 # normalize -> extract -> run -> render.
 /data/normalized/

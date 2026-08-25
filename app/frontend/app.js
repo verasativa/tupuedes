@@ -25,6 +25,12 @@ function freshSession() {
     paused: false,
     finished: false,
 
+    // La máquina de fases vive en core/cardio/fases.js. Los campos de abajo son
+    // un ESPEJO de su estado: los lee el DOM y los leen los tests, y mantenerlos
+    // es lo que permitió mover la lógica sin reescribir la pantalla. Cuando la
+    // pantalla lea la máquina directamente, el espejo sobra.
+    maquina: null,
+
     totalElapsedSec: 0,
     seriesIndex: 1, // 1-based
     phase: "warmup", // 'warmup' | 'push' | 'recovery' | 'cooldown' | 'done'
@@ -33,7 +39,7 @@ function freshSession() {
 
     // Calentamiento / subida a la zona antes de cada serie.
     warmupElapsedSec: 0, // reloj de pared, lo que se muestra
-    warmupAboveGreenSec: 0, // lo que abre la puerta (ver WARMUP_MIN_SEC)
+    warmupAboveGreenSec: 0, // lo que abre la puerta del calentamiento
     warmupMinSec: 0, // 0 en las series 2+: ahí solo se etiqueta, no se exige
 
     // Cola post-esfuerzo para medir recuperación de pulso.
@@ -46,17 +52,12 @@ function freshSession() {
     inZone: false, // en zona de trabajo, filtrado (ver updateZoneState)
     sensorConnected: false,
 
-    // Cambios de zona a la espera de confirmarse, para no parpadear en el borde.
-    pendingZone: { want: null, n: 0 },
-    pendingLimit: { want: null, n: 0 },
+    // La histéresis y la confirmación viven en core/cardio/zonas.js; acá sólo
+    // queda el resultado, que es lo que mira el resto de la pantalla.
+    zonas: null,
+    // Ventana corta de lecturas para estimar hacia dónde va el pulso.
+    tendencia: null,
 
-    // Ventana corta de lecturas {t, bpm} para estimar hacia dónde va el pulso.
-    bpmHistory: [],
-    // Aviso anticipado vigente ('up' | 'down' | null) y hasta cuándo se sostiene.
-    trendHint: { kind: null, untilMs: 0 },
-
-    // lecturas del bloque actual de serie, para calcular max/avg al cerrarla
-    seriesReadings: [],
     // buffer para mandar al backend en batch
     pendingReadings: [],
 
@@ -98,9 +99,11 @@ const state = {
  * ------------------------------------------------------------------ */
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && state.started && !state.finished) {
-    Platform.keepAwake();
-  }
+  if (document.visibilityState !== "visible") return;
+  if (state.started && !state.finished) Platform.keepAwake();
+  // Android suspende el AudioContext al mandar la app atrás y no lo reanuda
+  // solo: sin esto el resto de la sesión transcurre en silencio.
+  Sonido.reanudar();
 });
 
 /* ------------------------------------------------------------------ *
@@ -115,6 +118,7 @@ Nav.on("screen-settings", { title: "Ajustes", enter: refreshSettingsMenu });
 Nav.on("screen-reps-advanced", { title: "Reps · avanzado" });
 Nav.on("screen-sessions", { title: "Sesiones", enter: renderSessions });
 Nav.on("screen-reps-summary", { title: "Reps" });
+Nav.on("screen-about", { title: "Acerca de" });
 
 /**
  * El mismo formulario sirve para dos cosas, y lo que las distingue es de dónde
@@ -347,6 +351,9 @@ document.getElementById("set-sessions").addEventListener("click", () => {
 document.getElementById("set-reps").addEventListener("click", () => {
   Nav.go("screen-reps-advanced");
 });
+document.getElementById("set-about").addEventListener("click", () => {
+  Nav.go("screen-about");
+});
 for (const id of ["btn-summary-sessions", "btn-reps-sessions"]) {
   document.getElementById(id).addEventListener("click", () => Nav.go("screen-sessions"));
 }
@@ -513,11 +520,9 @@ function onBluetoothDisconnected() {
   state.currentBpm = null;
   state.overLimit = false;
   state.inZone = false;
-  state.pendingZone = { want: null, n: 0 };
-  state.pendingLimit = { want: null, n: 0 };
+  state.zonas?.reiniciar();
   // Sin esto, al reconectar la pendiente se calcularía entre la última lectura
   // vieja y la primera nueva, con el hueco de la desconexión en medio.
-  state.bpmHistory = [];
   clearTrendHint();
 
   document.getElementById("bpm-value").textContent = "--";
@@ -548,9 +553,20 @@ async function startTraining() {
 
   state.started = true;
   state.sessionStartMs = Date.now();
+  // Acá y no antes: los umbrales se terminan de fijar en la pantalla anterior.
+  state.zonas = new Zonas({ pisoTrabajo: state.yellow, techo: state.red });
+  state.tendencia ||= new Tendencia();
   // La sesión abre calentando, no empujando. Solo esta primera vez se exige el
   // mínimo; las subidas entre series se etiquetan pero no se gatean.
-  enterWarmup(WARMUP_MIN_SEC);
+  state.maquina = new MaquinaCardio({
+    series: state.seriesCount,
+    duracionPushSec: state.seriesDurationSec,
+    pisoVerde: state.green,
+    pisoTrabajo: state.yellow,
+  });
+  espejarMaquina();
+  updateSeriesLabel();
+  updateWattsEntry();
   Platform.keepAwake();
   buildGauge();
   buildSeriesProgress();
@@ -584,7 +600,10 @@ document.getElementById("btn-finish").addEventListener("click", () => {
   // y el número no compararía con nada: mejor no medir que medir otra cosa.
   if (state.phase === "push") {
     if (confirm("¿Terminar? Antes medimos 60 s de recuperación, no te bajes todavía.")) {
-      enterCooldown();
+      state.maquina.entrarCooldown(state.currentBpm);
+      espejarMaquina();
+      updateSeriesLabel();
+      updateWattsEntry();
     }
     return;
   }
@@ -753,7 +772,7 @@ function handleNewBpm(bpm) {
 
   updateZoneState(bpm);
   queueReading(bpm, state.phase, state.seriesIndex);
-  if (state.phase === "push") state.seriesReadings.push(bpm);
+  state.maquina?.registrarLectura(bpm);
 
   updateNeedle(bpm);
   updateIndicatorAndAlert();
@@ -782,62 +801,16 @@ function handleNewBpm(bpm) {
  * ------------------------------------------------------------------ */
 
 // Ancho de la banda muerta. Sube si aún ves parpadeo, baja si se siente lento.
-const HYSTERESIS_BPM = 3;
-
-// Lecturas seguidas que debe sostenerse un cambio antes de aplicarse. El
-// sensor manda ~1 por segundo, así que 4 son ~4s de confirmación.
-//
-// Hace falta *además* de la histéresis: esta sola arregla el caso de quedarse
-// justo en el umbral, pero no el de rondar 2-3 bpm por debajo rozándolo, donde
-// el cruce es real y no ruido. Simulando 5 minutos a 1 Hz con jitter de banda
-// de pecho, los cambios de estado en el peor caso van de 94 (sin nada) a 75
-// (solo histéresis) a 2 (ambas). Subir la histéresis sola no llega ahí: con 5
-// bpm todavía daba 55.
-const CONFIRM_READINGS = 4;
-
 /**
- * Aplica la confirmación: `want` solo se acepta si se repite CONFIRM_READINGS
- * veces seguidas. Devuelve el estado que corresponde ahora.
+ * La histéresis, la confirmación y sus dos umbrales viven en
+ * `core/cardio/zonas.js`. Acá sólo queda copiar el resultado a `state`, que es
+ * de donde lo leen el indicador y la máquina de fases.
  */
-function confirmChange(pending, want, current) {
-  if (want === current) {
-    pending.want = null;
-    pending.n = 0;
-    return current;
-  }
-  if (pending.want === want) pending.n++;
-  else {
-    pending.want = want;
-    pending.n = 1;
-  }
-  if (pending.n >= CONFIRM_READINGS) {
-    pending.want = null;
-    pending.n = 0;
-    return want;
-  }
-  return current;
-}
-
 function updateZoneState(bpm) {
-  // Zona de trabajo: entra al llegar al piso, sale HYSTERESIS_BPM más abajo,
-  // y en ambos sentidos el cambio tiene que sostenerse para aplicarse.
-  const wantZone = state.inZone
-    ? !(bpm < state.yellow - HYSTERESIS_BPM)
-    : bpm >= state.yellow;
-  state.inZone = confirmChange(state.pendingZone, wantZone, state.inZone);
-
-  // El techo es distinto: la alerta de pasarse salta al instante, sin esperar
-  // confirmación, porque es un aviso de seguridad y retrasarlo 4s sería peor
-  // que un parpadeo. Lo que sí se confirma es el apagado, que es lo que
-  // parpadeaba.
-  if (bpm > state.red) {
-    state.overLimit = true;
-    state.pendingLimit.want = null;
-    state.pendingLimit.n = 0;
-  } else if (state.overLimit) {
-    const wantClear = bpm <= state.red - HYSTERESIS_BPM;
-    state.overLimit = confirmChange(state.pendingLimit, !wantClear, true);
-  }
+  if (!state.zonas) return;
+  const { enZona, sobreTecho } = state.zonas.actualizar(bpm);
+  state.inZone = enZona;
+  state.overLimit = sobreTecho;
 }
 
 /* ------------------------------------------------------------------ *
@@ -860,82 +833,26 @@ function updateZoneState(bpm) {
 // reales exportadas (data/, ~90 min de push, 24 cruces reales bajo el piso).
 // El criterio fue maximizar cruces anticipados sin inflar las falsas alarmas;
 // ver la tabla en NOTES.md.
-const TREND_WINDOW_MS = 6000;
-const TREND_HORIZON_SEC = 5;
-
-// Bajo esta pendiente tratamos el pulso como plano. El ruido residual real
-// resultó ser σ=0.31 bpm — mucho menos que los ±3 que asumía la simulación de
-// la histéresis — así que el error típico de la pendiente en esta ventana es
-// ~0.05 bpm/s y 0.10 ya son 2σ. Subirlo a 0.15 perdía 2 de cada 10 avisos.
-const TREND_MIN_SLOPE = 0.1; // bpm/s
-
-// Una vez encendido, el aviso se sostiene aunque la proyección se cruce de
-// vuelta. Mismo criterio que la alerta del techo rojo: encender al instante,
-// apagar con calma, que es lo que parpadeaba.
-const TREND_HOLD_MS = 3000;
-
-function pushBpmHistory(bpm) {
-  const now = Date.now();
-  state.bpmHistory.push({ t: now, bpm });
-  const cutoff = now - TREND_WINDOW_MS;
-  while (state.bpmHistory.length && state.bpmHistory[0].t < cutoff) {
-    state.bpmHistory.shift();
-  }
-}
-
-/** Pendiente en bpm/s por mínimos cuadrados, o 0 si es plana o hay poco dato. */
-function bpmSlope() {
-  const h = state.bpmHistory;
-  if (h.length < 4) return 0;
-  const spanSec = (h[h.length - 1].t - h[0].t) / 1000;
-  if (spanSec < 3) return 0;
-
-  const t0 = h[0].t;
-  let sx = 0, sy = 0, sxx = 0, sxy = 0;
-  for (const p of h) {
-    const x = (p.t - t0) / 1000;
-    sx += x;
-    sy += p.bpm;
-    sxx += x * x;
-    sxy += x * p.bpm;
-  }
-  const den = h.length * sxx - sx * sx;
-  if (den === 0) return 0;
-
-  const slope = (h.length * sxy - sx * sy) / den;
-  return Math.abs(slope) < TREND_MIN_SLOPE ? 0 : slope;
-}
-
-/** Dónde va a estar el pulso en TREND_HORIZON_SEC si sigue así. */
-function projectedBpm() {
-  if (state.currentBpm === null) return null;
-  return state.currentBpm + bpmSlope() * TREND_HORIZON_SEC;
-}
-
 /**
- * Aviso anticipado mientras estás dentro de la zona: 'up' si vas camino a
- * caerte de ella, 'down' si vas camino a pasarte del techo. Nunca apaga un
- * aviso antes de tiempo, solo lo enciende antes.
+ * La ventana, la pendiente por mínimos cuadrados y el sostén del aviso viven en
+ * `core/cardio/tendencia.js`. Acá quedan los tres puntos donde la pantalla la
+ * consulta.
  */
-function currentTrendHint() {
-  const projected = projectedBpm();
-  let kind = null;
-  if (projected !== null) {
-    if (projected < state.yellow) kind = "up";
-    else if (projected > state.red) kind = "down";
-  }
+function pushBpmHistory(bpm) {
+  state.tendencia ||= new Tendencia();
+  state.tendencia.registrar(bpm, Date.now());
+}
 
-  const now = Date.now();
-  if (kind) state.trendHint = { kind, untilMs: now + TREND_HOLD_MS };
-  else if (state.trendHint.kind && now >= state.trendHint.untilMs) {
-    state.trendHint = { kind: null, untilMs: 0 };
-  }
-  return state.trendHint.kind;
+function currentTrendHint() {
+  if (!state.tendencia) return null;
+  return state.tendencia.avisar(state.currentBpm, Date.now(), {
+    pisoTrabajo: state.yellow,
+    techo: state.red,
+  });
 }
 
 function clearTrendHint() {
-  state.trendHint = { kind: null, untilMs: 0 };
-  return null;
+  return state.tendencia ? state.tendencia.reiniciar() : null;
 }
 
 function queueReading(bpm, phase, seriesIdx) {
@@ -1044,50 +961,23 @@ Store.onError(({ contexto }) => {
  * verde es un solo parámetro y no finge más precisión de la que hay.
  * ------------------------------------------------------------------ */
 
-const WARMUP_MIN_SEC = 180;
-
-function enterWarmup(minSec) {
-  state.phase = "warmup";
-  state.warmupElapsedSec = 0;
-  state.warmupAboveGreenSec = 0;
-  state.warmupMinSec = minSec;
-  state.remainingPushSec = state.seriesDurationSec;
-  updateSeriesLabel();
-  updateWattsEntry();
-}
-
-/** ¿Ya se puede arrancar la serie? Tiempo cumplido *y* dentro de la zona. */
-function warmupComplete(bpm) {
-  return (
-    state.warmupAboveGreenSec >= state.warmupMinSec && bpm !== null && bpm >= state.yellow
-  );
-}
-
-/* ------------------------------------------------------------------ *
- * Cola post-esfuerzo (HRR)
- *
- * Cuánto te baja el pulso en el primer minuto después de parar es un marcador
- * de fitness reconocido, y a diferencia de VO₂max no necesita conocer la carga:
- * se mide solo. No es VO₂max ni pretende serlo — es una tendencia propia,
- * comparable entre tus sesiones, sin demografía de por medio.
- *
- * Va anclada al final de un PUSH, nunca al final de una recuperación. La
- * recuperación entre series ya te dejó en ~147 bpm, que no es un pico y no
- * sería comparable. Por eso tras la última serie se salta la recuperación y se
- * entra derecho acá, con el pulso todavía arriba.
- *
- * Antes esto no se podía calcular: las tres sesiones de data/ cortan seco en
- * 146-147 bpm, sin una sola lectura después de la última serie.
- * ------------------------------------------------------------------ */
-
-const COOLDOWN_SEC = 60;
-
-function enterCooldown() {
-  state.phase = "cooldown";
-  state.cooldownRemainingSec = COOLDOWN_SEC;
-  state.hrrStartBpm = state.currentBpm;
-  updateSeriesLabel();
-  updateWattsEntry();
+/**
+ * Copia el estado de la máquina a `state`. Ver el comentario de `maquina`
+ * arriba: es un espejo temporal, no una segunda fuente de verdad.
+ */
+function espejarMaquina() {
+  const m = state.maquina;
+  if (!m) return;
+  state.phase = m.fase;
+  state.seriesIndex = m.serie;
+  state.remainingPushSec = m.restantePushSec;
+  state.warmupElapsedSec = m.warmupSec;
+  state.warmupAboveGreenSec = m.warmupSobreVerdeSec;
+  state.warmupMinSec = m.warmupMinSec;
+  state.recoveryElapsedSec = m.recuperacionSec;
+  state.cooldownRemainingSec = m.cooldownRestanteSec;
+  state.hrrStartBpm = m.hrrInicioBpm;
+  state.hrr60 = m.hrr60;
 }
 
 function tick() {
@@ -1102,123 +992,41 @@ function tick() {
   );
   document.getElementById("timer-total").textContent = formatTime(state.totalElapsedSec);
 
-  const bpm = state.currentBpm;
-  // Sin sensor no afirmamos nada: ni descontamos ni damos por recuperado.
-  // Crudo para contar (ver cabecera), filtrado para decidir que ya recuperaste:
-  // esa transición arranca la serie siguiente y tiene que coincidir con lo que
-  // muestra el indicador, no adelantarse a él.
-  const counting = bpm !== null && bpm >= state.yellow;
-  const belowZone = bpm !== null && !state.inZone;
+  const paso = state.maquina.tick(state.currentBpm, { enZona: state.inZone });
+  espejarMaquina();
 
-  if (state.phase === "warmup") {
-    state.warmupElapsedSec++;
-    // El crédito de calentamiento se gana sobre el piso verde. Sin sensor no
-    // se acredita nada: no podemos afirmar que estuviste subiendo.
-    if (bpm !== null && bpm >= state.green) state.warmupAboveGreenSec++;
-    // Cuenta hacia arriba, que es lo que de verdad está pasando. Antes acá se
-    // mostraba el objetivo de la serie congelado, un número mintiendo.
-    document.getElementById("timer-series").textContent = formatTime(state.warmupElapsedSec);
+  if (paso.mostrar) {
+    const signo = paso.mostrar.negativo ? "-" : "";
+    document.getElementById("timer-series").textContent = signo + formatTime(paso.mostrar.segundos);
+  }
 
-    if (warmupComplete(bpm)) {
-      startPush();
+  if (paso.serieCerrada) {
+    state.seriesSummaries.push(paso.serieCerrada);
+    if (state.sessionId) {
+      Store.completeSeries(state.sessionId, paso.serieCerrada.idx, {
+        target_duration_sec: paso.serieCerrada.target_duration_sec,
+        actual_push_sec: paso.serieCerrada.actual_push_sec,
+        warmup_sec: paso.serieCerrada.warmup_sec,
+        max_bpm: paso.serieCerrada.max_bpm ?? 0,
+        avg_bpm: paso.serieCerrada.avg_bpm ?? 0,
+      });
     }
-  } else if (state.phase === "push") {
-    if (counting) {
-      state.remainingPushSec = Math.max(0, state.remainingPushSec - 1);
-    }
-    document.getElementById("timer-series").textContent = formatTime(state.remainingPushSec);
+  }
 
-    if (state.remainingPushSec === 0) {
-      completeSeriesPush();
-    }
-  } else if (state.phase === "recovery") {
-    state.recoveryElapsedSec++;
-    document.getElementById("timer-series").textContent = "-" + formatTime(state.recoveryElapsedSec);
+  // Terminar no repinta la etiqueta ni la caja de vatios: la pantalla siguiente
+  // ya es el resumen.
+  if (paso.evento && paso.evento !== "fin") {
+    updateSeriesLabel();
+    updateWattsEntry();
+  }
 
-    if (belowZone) {
-      advanceAfterRecovery();
-    }
-  } else if (state.phase === "cooldown") {
-    state.cooldownRemainingSec = Math.max(0, state.cooldownRemainingSec - 1);
-    document.getElementById("timer-series").textContent = formatTime(state.cooldownRemainingSec);
-
-    if (state.cooldownRemainingSec === 0) {
-      // Si el sensor se cayó en el minuto, no inventamos: HRR queda en null.
-      if (state.hrrStartBpm !== null && bpm !== null) {
-        state.hrr60 = state.hrrStartBpm - bpm;
-      }
-      state.phase = "done";
-      finishTraining();
-      return;
-    }
+  if (paso.evento === "fin") {
+    finishTraining();
+    return;
   }
 
   updateSeriesProgress();
   updateIndicatorAndAlert();
-}
-
-function startPush() {
-  state.phase = "push";
-  state.remainingPushSec = state.seriesDurationSec;
-  document.getElementById("timer-series").textContent = formatTime(state.remainingPushSec);
-  updateSeriesLabel();
-  updateWattsEntry();
-}
-
-function completeSeriesPush() {
-  const readings = state.seriesReadings;
-  const maxBpm = readings.length ? Math.max(...readings) : null;
-  const avgBpm = readings.length ? readings.reduce((a, b) => a + b, 0) / readings.length : null;
-
-  const summary = {
-    idx: state.seriesIndex,
-    target_duration_sec: state.seriesDurationSec,
-    // El reloj de pared de la serie es warmup + push; guardar los dos por
-    // separado es lo que permite saber después si una serie fue mala o si
-    // simplemente llegaste frío.
-    warmup_sec: state.warmupElapsedSec,
-    max_bpm: maxBpm,
-    avg_bpm: avgBpm,
-    watts: null,
-  };
-  state.seriesSummaries.push(summary);
-
-  if (state.sessionId) {
-    Store.completeSeries(state.sessionId, state.seriesIndex, {
-      target_duration_sec: state.seriesDurationSec,
-      actual_push_sec: state.seriesDurationSec,
-      warmup_sec: state.warmupElapsedSec,
-      max_bpm: maxBpm ?? 0,
-      avg_bpm: avgBpm ?? 0,
-    });
-  }
-
-  state.seriesReadings = [];
-
-  // Tras la última serie no hay nada que habilitar, así que la recuperación
-  // deja de tener sentido y el pulso todavía está arriba: es el momento
-  // exacto para medir HRR.
-  if (state.seriesIndex >= state.seriesCount) {
-    enterCooldown();
-    return;
-  }
-
-  state.phase = "recovery";
-  state.recoveryElapsedSec = 0;
-  updateSeriesLabel();
-  updateWattsEntry();
-}
-
-/**
- * La recuperación termina con el estado FILTRADO (no crudo como el
- * cronómetro): habilita la serie siguiente, así que tiene que coincidir con lo
- * que muestra el indicador y no adelantarse a él.
- */
-function advanceAfterRecovery() {
-  state.seriesIndex++;
-  // Sin mínimo: a esta altura vienes de 145-150 bpm, ya estás caliente. La
-  // fase existe para no volver a esconder la subida dentro del push.
-  enterWarmup(0);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1886,8 +1694,70 @@ function updateNeedle(bpm) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Versión
+ * ------------------------------------------------------------------ */
+
+/**
+ * Escribe la versión en los dos lados donde se muestra. Corre una sola vez: el
+ * número no cambia mientras la app está abierta.
+ *
+ * `version.js` lo genera `scripts/version.mjs` desde `version.json` y se sirve
+ * como cualquier otro estático. El `?? {}` cubre el caso de servir el frontend
+ * sin haber corrido el generador —un `python3 -m http.server` sobre un clon
+ * recién hecho, por ejemplo—: ahí la app arranca igual y sólo se queda sin
+ * número, en vez de reventar en el splash.
+ */
+function fillVersion() {
+  const v = window.Version ?? {};
+  const texto = v.etiqueta ?? "";
+
+  setText("splash-version", texto);
+  setText("about-version", texto);
+  setText("about-canal", v.canal || "estable");
+  setText("about-numero", v.version ?? "—");
+  setText("about-build", v.versionCode != null ? String(v.versionCode) : "—");
+  setText("set-about-sub", texto ? `${texto} · GPL-3.0` : "versión y licencia");
+}
+
+function setText(id, texto) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = texto;
+}
+
+/**
+ * Apaga el splash. Se llama cuando la app ya es navegable, no en un timeout
+ * fijo: la espera real es cargar y evaluar los scripts, y en un teléfono lento
+ * eso dura bastante más que en el de quien escribió el número.
+ */
+function hideSplash() {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+  // Sacarlo del árbol al terminar el fundido, no sólo transparentarlo: si se
+  // queda, es un div a pantalla completa por encima de todo.
+  const apagar = () => (splash.hidden = true);
+
+  // El fundido va en el cuadro siguiente, no en éste: poniendo la clase en el
+  // mismo tick en que el splash se pinta por primera vez, el navegador no tiene
+  // un estilo inicial contra el cual interpolar, salta a opacidad 0 sin
+  // transición, y `transitionend` no llega nunca.
+  requestAnimationFrame(() => {
+    splash.classList.add("done");
+    splash.addEventListener("transitionend", apagar, { once: true });
+  });
+
+  // La red va FUERA del rAF a propósito. Un WebView que arranca sin componer
+  // —la app abierta en segundo plano— no corre callbacks de animación, así que
+  // un timeout anidado ahí dentro tampoco correría: el splash se quedaría
+  // tapando la app hasta que alguien la trajera al frente. Acá siempre corre, y
+  // si llega antes que el fundido, apagar de golpe es mejor que no apagar.
+  setTimeout(apagar, 600);
+}
+
+/* ------------------------------------------------------------------ *
  * Arranque
  * ------------------------------------------------------------------ */
 
+fillVersion();
 bootstrap();
 Nav.start();
+hideSplash();

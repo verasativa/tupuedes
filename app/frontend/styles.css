@@ -553,6 +553,42 @@ body.has-bar .screen {
   font-size: 0.9rem;
 }
 
+/* --- pantalla de carga ---
+   Fija y por encima de todo. Se apaga sola cuando app.js termina de arrancar;
+   la transición es de opacidad y no de display para que no haya un salto seco
+   justo cuando el WebView ya está pintando. `pointer-events: none` durante el
+   fundido evita que un toque temprano se pierda contra un splash invisible. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--bg);
+  transition: opacity 0.25s ease;
+}
+#splash h1 { font-size: 1.8rem; margin: 0; }
+#splash-version { color: var(--muted); font-size: 0.9rem; margin: 0; }
+#splash.done { opacity: 0; pointer-events: none; }
+#splash[hidden] { display: none; }
+
+/* --- acerca de --- */
+.about-hero { display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 18px 0 8px; }
+.about-ico { width: 72px; height: 72px; object-fit: contain; }
+.about-name { font-size: 1.2rem; font-weight: 600; margin: 6px 0 0; }
+.about-version { color: var(--muted); font-size: 0.95rem; margin: 0; }
+
+.about-rows { display: flex; flex-direction: column; gap: 1px;
+  background: #2c2f36; border: 1px solid #2c2f36; border-radius: 14px;
+  overflow: hidden; }
+.about-row { display: flex; justify-content: space-between; gap: 12px;
+  background: var(--panel); padding: 14px 16px; font-size: 0.95rem; }
+.about-row span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+
 /* --- pantalla de módulos --- */
 .tiles { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .tile {

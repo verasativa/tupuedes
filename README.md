@@ -102,9 +102,6 @@ including everything that didn't work, is in [PLAN.md](PLAN.md).
 
 ## TODO:
 
-- Autovesion by date
-- Display version on run screen
-- Add an about page on settings
 - On reps module, we need a "new" exercise for recording new routines. User can add a name for the exercise, use start and end gestures, see the pose inferences. Obviously, no counts.
 
 ## What's in this repo
@@ -119,7 +116,9 @@ lab/      offline pipeline, Python: normalize, extract, render.
 tools/    diagnostic probes, Node. Each answers exactly one question.
 bench/    measurement rigs — web, threaded, and native Kotlin.
 data/     recordings and derivatives. Never committed.
-models/   MediaPipe .task files. Never committed.
+fastlane/ store listing — text and screenshots, read by F-Droid and IzzyOnDroid.
+models/   MediaPipe .task files. Never committed — the lab downloads these.
+          The app has its own, pinned by checksum in app/models.lock.json.
 ```
 
 **`core/` runs unmodified in both places** — Node in the lab, WebView in the app.
@@ -151,9 +150,34 @@ to.
 cd app && npm install && npm run android:install
 ```
 
-That syncs the web assets, copies `core/` in, builds the APK and installs it
-over adb. `app/NOTES.md` has the rest: the backend, serving the frontend to a
-browser, and the design reasoning behind cardio.
+That syncs the web assets, copies `core/` in, downloads the pose models, stamps
+the version, builds the APK and installs it over adb. `app/NOTES.md` has the
+rest: the backend, serving the frontend to a browser, and the design reasoning
+behind cardio.
+
+**Versions are dated, not semantic.** `year.month.increment`, the way Home
+Assistant does it: `2026.8.0` is the first release of August 2026, `2026.8.1`
+the second, and the counter resets each month. The only field you edit by hand
+is `canal` in `app/version.json` — the product tag, today `Alpha`. Everything
+else is generated:
+
+```bash
+cd app && npm run version:bump
+```
+
+That computes the next number, rewrites `version.json` and `frontend/version.js`,
+and prints the tag to cut. `android/app/build.gradle` reads `version.json`
+directly, so `versionCode` (`20260800` — `YYYYMMNN`, monotonic) and `versionName`
+can't drift from what the app shows in its About screen. In CI the whole thing —
+bump, tag, signed APK, GitHub Release — is the `release` workflow, triggered by
+hand because "this is ready for someone to install" is a judgement call.
+
+**The `.task` models aren't committed here either.** `npm run models` downloads
+`lite` and `full` into `app/frontend/models/` and checks each one's sha256
+against `app/models.lock.json`. If a checksum stops matching the build fails
+loudly instead of quietly shipping a different model. `heavy` isn't among them:
+it cost double the per-frame latency and the phone never chose it, so its 30 MB
+left the package. The lab still uses it.
 
 ## Running the lab
 

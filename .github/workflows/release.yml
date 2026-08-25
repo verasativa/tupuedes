@@ -1,0 +1,112 @@
+# Publicar una versión. Se dispara a mano —no en cada push a main— porque
+# "esto ya está para que alguien lo instale" es un juicio, no una consecuencia
+# de haber mergeado.
+#
+# Hace, en orden: calcular el número siguiente, dejarlo commiteado y taggeado,
+# compilar el APK firmado y colgarlo de un GitHub Release. Ese release es lo
+# que IzzyOnDroid mira para detectar versiones nuevas.
+#
+# Secrets que necesita (Settings → Secrets and variables → Actions):
+#
+#   ANDROID_KEYSTORE_BASE64    el .keystore en base64: base64 -w0 tu.keystore
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+#
+# El keystore es la identidad de la app: si se pierde, nadie que ya la tenga
+# instalada puede actualizarla nunca más — Android rechaza un APK firmado con
+# otra llave. Guarda una copia fuera de GitHub.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '25'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - run: npm ci
+        working-directory: app
+
+      # El número sale de la fecha y del incremental del mes en curso; el canal
+      # ("Alpha") viene de version.json y no lo toca nadie automáticamente.
+      - name: Calcular la versión
+        id: version
+        working-directory: app
+        run: |
+          npm run version:bump
+          node -e 'const v=require("./version.json");
+            console.log(`version=${v.version}\nversionName=${v.versionName}\ncanal=${v.canal}`)' \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Restaurar el keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Falta el secret ANDROID_KEYSTORE_BASE64: el APK saldría sin firmar" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Compilar el APK firmado
+        working-directory: app
+        env:
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: npm run android:release
+
+      # Que el APK esté firmado se comprueba, no se supone: un signingConfig mal
+      # leído produce un APK igual de válido para gradle e imposible de instalar
+      # encima del anterior.
+      - name: Verificar la firma
+        run: |
+          APK=app/android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "No se generó $APK" >&2; exit 1; }
+          # El runner trae varias build-tools instaladas; la más nueva sirve.
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK"
+
+      # El commit y el tag van DESPUÉS de compilar: si el build se cae, main no
+      # queda con una versión publicada que no existe en ninguna parte.
+      - name: Commitear y taggear
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/version.json app/frontend/version.js
+          git commit -m "Versión $VERSION"
+          git tag -a "v$VERSION" -m "Versión $VERSION"
+          git push origin "HEAD:${{ github.ref_name }}" "v$VERSION"
+
+      - name: Publicar el release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CANAL: ${{ steps.version.outputs.canal }}
+        run: |
+          cp app/android/app/build/outputs/apk/release/app-release.apk \
+             "tupuedes-$VERSION.apk"
+          gh release create "v$VERSION" "tupuedes-$VERSION.apk" \
+            --title "${CANAL:+$CANAL }$VERSION" \
+            --generate-notes \
+            ${CANAL:+--prerelease}

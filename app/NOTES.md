@@ -7,9 +7,17 @@
     mantener la pantalla encendida, y exportar el historial.
   - `storage.js` — historial de sesiones en `localStorage`. No hay backend.
   - `vendor/` — builds IIFE de Capacitor y sus plugins, copiados por
-    `npm run vendor`. No se versionan; se regeneran.
+    `npm run vendor`. **Sí se versionan**: el Dockerfile hace `COPY frontend/`,
+    así que sin ellos el deploy web queda roto.
+  - `models/` — los `.task` de MediaPipe. No se versionan: `npm run models` los
+    baja verificando sha256 contra `models.lock.json`.
+  - `version.js` — generado por `scripts/version.mjs`. Se versiona, por lo
+    mismo que `vendor/`.
 - `android/` — proyecto Android generado por Capacitor. **Sí se versiona**,
   porque `AndroidManifest.xml` está editado a mano.
+- `scripts/` — `modelos.mjs` baja los modelos, `version.mjs` calcula y estampa
+  la versión. Los dos corren dentro de `npm run sync`.
+- `version.json` — fuente única de la versión. **Sólo `canal` se edita a mano.**
 - `docker-compose.yml` — levanta solo el backend (tú ya tienes tu propio nginx).
 
 El mismo `frontend/` sirve para los dos destinos: no hay código duplicado ni

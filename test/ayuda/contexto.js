@@ -4,6 +4,9 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { crearReloj } from "./reloj.js";
 import { crearDom } from "./dom.js";
+import { Zonas } from "../../core/cardio/zonas.js";
+import { Tendencia } from "../../core/cardio/tendencia.js";
+import { MaquinaCardio } from "../../core/cardio/fases.js";
 
 /**
  * Carga la app de verdad en un contexto de Node.
@@ -26,7 +29,78 @@ import { crearDom } from "./dom.js";
  */
 
 const FRONTEND = new URL("../../app/frontend/", import.meta.url);
-const ARCHIVOS = ["nav.js", "hr.js", "storage.js", "profile.js", "app.js"];
+const ARCHIVOS = ["nav.js", "audio.js", "hr.js", "storage.js", "profile.js", "app.js"];
+
+/**
+ * AudioContext de mentira.
+ *
+ * Registra qué tono se agendó y cuándo, para poder afirmar que sonó lo que
+ * tenía que sonar. Nace suspendido igual que en el navegador sin un gesto del
+ * usuario — que es justo el caso que antes se perdía en silencio.
+ */
+function crearAudio({ estadoInicial = "suspended" } = {}) {
+  const tonos = [];
+  let contexto = null;
+
+  class AudioContextFalso {
+    constructor() {
+      this.state = estadoInicial;
+      this.currentTime = 0;
+      this.destination = { tipo: "destino" };
+      contexto = this;
+    }
+    async resume() {
+      this.state = "running";
+    }
+    async suspend() {
+      this.state = "suspended";
+    }
+    createGain() {
+      const envolvente = [];
+      return {
+        _envolvente: envolvente,
+        connect() {},
+        gain: {
+          setValueAtTime: (v, t) => envolvente.push({ tipo: "fijo", v, t }),
+          exponentialRampToValueAtTime: (v, t) => envolvente.push({ tipo: "rampa", v, t }),
+        },
+      };
+    }
+    createOscillator() {
+      const osc = {
+        frequency: { value: 0 },
+        _control: null,
+        connect(destino) {
+          osc._control = destino;
+        },
+        start(t) {
+          osc._inicio = t;
+        },
+        stop(t) {
+          tonos.push({
+            hz: osc.frequency.value,
+            inicio: osc._inicio,
+            fin: t,
+            pico: Math.max(...(osc._control?._envolvente || []).map((e) => e.v), 0),
+          });
+        },
+      };
+      return osc;
+    }
+  }
+
+  return {
+    Ctor: AudioContextFalso,
+    tonos,
+    /** El sistema manda la app atrás: Android suspende y no reanuda solo. */
+    suspender() {
+      if (contexto) contexto.state = "suspended";
+    },
+    get estado() {
+      return contexto ? contexto.state : null;
+    },
+  };
+}
 
 /** localStorage de mentira. Store cae acá cuando no hay Filesystem, que es
  *  exactamente lo que pasa fuera de Capacitor. */
@@ -50,9 +124,11 @@ export function cargarApp({
   nativo = true,
   responderConfirm = () => true,
   almacenInicial = {},
+  audioArrancaEn = "suspended",
 } = {}) {
   const reloj = crearReloj(inicioMs);
   const dom = crearDom();
+  const audio = crearAudio({ estadoInicial: audioArrancaEn });
 
   // La banda: `HR.connect()` termina acá, y quien tenga esta referencia puede
   // hacer latir el corazón desde el test.
@@ -98,6 +174,13 @@ export function cargarApp({
     CustomEvent: dom.CustomEvent,
     history: dom.history,
     navigator: { storage: { estimate: async () => ({ usage: 0, quota: 0 }) } },
+    AudioContext: audio.Ctor,
+    // En el navegador estas dos llegan por `cardio-core.js`, que es un módulo y
+    // por eso corre después de los scripts clásicos. Acá el efecto es el mismo:
+    // están puestas antes de que app.js llame a ninguna de las dos.
+    Zonas,
+    Tendencia,
+    MaquinaCardio,
     alert: (msg) => avisos.push(String(msg)),
     confirm: (msg) => Boolean(responderConfirm(String(msg))),
     ...reloj.globales,
@@ -121,6 +204,7 @@ export function cargarApp({
   return {
     reloj,
     dom,
+    audio,
     avisos,
     contexto,
     leer,

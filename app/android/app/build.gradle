@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// La versión no se escribe acá: la fuente única es ../../version.json, que
+// mantiene scripts/version.mjs. Leerla en vez de que el script la inyecte por
+// regex evita el caso feo — que gradle y la app muestren números distintos
+// porque alguien editó uno de los dos a mano.
+def appVersion = new groovy.json.JsonSlurper().parseText(file("$rootDir/../version.json").text)
+
 android {
     namespace = "com.verasativa.tupuedes"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +13,8 @@ android {
         applicationId "com.verasativa.tupuedes"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersion.versionCode
+        versionName appVersion.versionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +22,32 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+
+    // Firma de release. IzzyOnDroid publica el APK que firmaste tú —a
+    // diferencia del repo principal de F-Droid, que compila y firma él—, así
+    // que el release tiene que salir firmado del CI.
+    //
+    // Las credenciales llegan por entorno, nunca por el repo. Sin ellas el
+    // bloque no se aplica y `assembleRelease` produce un APK sin firmar: eso
+    // es lo correcto para una compilación local de prueba, y es preferible a
+    // fallar el build de quien sólo quiere ver si compila.
+    signingConfigs {
+        release {
+            def almacen = System.getenv("ANDROID_KEYSTORE")
+            if (almacen) {
+                storeFile file(almacen)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (System.getenv("ANDROID_KEYSTORE")) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

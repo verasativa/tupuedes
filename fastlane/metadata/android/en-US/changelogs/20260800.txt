@@ -1,0 +1,6 @@
+First published version. Alpha.
+
+- Cardio: analogue dial, session progress by set, heart rate over BLE.
+- Reps: squat counting and plank timing, on-device, camera only.
+- Sessions are stored on the phone and can be exported from Settings.
+- New About screen with the version you're running.

@@ -31,16 +31,9 @@ const FASE = {
   plank: {},
 };
 
-let ac = null;
-function beep(f = 880, ms = 110, d = 0) {
-  ac ||= new (window.AudioContext || window.webkitAudioContext)();
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.connect(g); g.connect(ac.destination); o.frequency.value = f;
-  const t = ac.currentTime + d / 1000;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
-  o.start(t); o.stop(t + ms / 1000 + 0.02);
-}
+// Los tonos viven en audio.js: HIIT los necesita desde otra pantalla, y ahí el
+// pitido es el canal principal y no un acompañamiento.
+const beep = (f = 880, ms = 110, d = 0) => Sonido.tono(f, ms, { retrasoMs: d });
 
 
 let worker = null, stream = null, running = false;
@@ -431,8 +424,9 @@ $('r-extras').addEventListener('change', () => { extras = $('r-extras').value; }
 for (const id of ['r-ex', 'r-depth']) $(id).addEventListener('change', () => nuevaConfig());
 $('r-start').addEventListener('click', async () => {
   try {
-    ac ||= new (window.AudioContext || window.webkitAudioContext)();
-    await ac.resume();
+    // Desbloquear DESDE el gesto: es la única circunstancia en que el
+    // navegador deja que el audio empiece a sonar.
+    await Sonido.desbloquear();
     $('r-start').textContent = 'cargando…';
     if (stream) stopCam();
     await start();
