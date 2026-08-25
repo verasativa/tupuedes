@@ -20,6 +20,13 @@ name: release
 
 on:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: >-
+          Calcular el número siguiente. Desmárcalo para publicar la versión que
+          ya está en version.json — es lo que quieres en la primera release.
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -50,10 +57,27 @@ jobs:
         id: version
         working-directory: app
         run: |
-          npm run version:bump
+          if [ "${{ inputs.bump }}" = "true" ]; then
+            npm run version:bump
+          else
+            npm run version
+          fi
           node -e 'const v=require("./version.json");
-            console.log(`version=${v.version}\nversionName=${v.versionName}\ncanal=${v.canal}`)' \
+            console.log(`version=${v.version}\nversionName=${v.versionName}\ncanal=${v.canal}\nversionCode=${v.versionCode}`)' \
             >> "$GITHUB_OUTPUT"
+
+      # El changelog se llama como el versionCode. Si no existe, F-Droid e
+      # IzzyOnDroid publican la versión sin novedades y no hay forma de
+      # agregarlas después sin sacar otra. Más barato fallar acá.
+      - name: Hay changelog para esta versión
+        env:
+          CODE: ${{ steps.version.outputs.versionCode }}
+        run: |
+          f="fastlane/metadata/android/en-US/changelogs/$CODE.txt"
+          test -s "$f" || {
+            echo "Falta $f — escríbelo antes de publicar." >&2
+            exit 1
+          }
 
       - name: Restaurar el keystore
         env:
@@ -94,7 +118,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add app/version.json app/frontend/version.js
-          git commit -m "Versión $VERSION"
+          if git diff --cached --quiet; then
+            echo "La versión no cambió; sólo se crea el tag."
+          else
+            git commit -m "Versión $VERSION"
+          fi
           git tag -a "v$VERSION" -m "Versión $VERSION"
           git push origin "HEAD:${{ github.ref_name }}" "v$VERSION"
 
