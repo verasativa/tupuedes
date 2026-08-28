@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MaquinaCardio, PROTOCOLO_ZONAS } from "../core/cardio/fases.js";
+import { MaquinaCardio, PROTOCOLO_ZONAS, PROTOCOLO_INTERVALOS } from "../core/cardio/fases.js";
 
 /**
  * La costura del protocolo.
@@ -13,18 +13,8 @@ import { MaquinaCardio, PROTOCOLO_ZONAS } from "../core/cardio/fases.js";
  * tocar nada más.
  *
  * Esto es lo que hace que HIIT sea una configuración y no una copia de la
- * máquina. El protocolo de acá abajo no es el de HIIT —ése llega cuando llegue,
- * con su pantalla y sus umbrales— pero tiene su forma: trabajo por reloj puro y
- * descanso hasta un pulso absoluto.
+ * máquina.
  */
-
-const PROTOCOLO_INTERVALOS = {
-  nombre: "intervalos (de prueba)",
-  // El reloj manda: los músculos reaccionan al instante, el corazón llega tarde.
-  cuentaPush: () => true,
-  // El descanso lo dicta la biometría, no el reloj.
-  recuperada: (bpm, cfg) => bpm !== null && bpm <= cfg.puertaRecuperacion,
-};
 
 function maquina(protocolo, extra = {}) {
   return new MaquinaCardio({
@@ -115,10 +105,14 @@ test("lo que NO cambia entre protocolos", async (t) => {
     }
   });
 
-  await t.test("el resumen de serie sale igual con los dos", () => {
-    for (const [nombre, proto, extra] of [
-      ["zonas", PROTOCOLO_ZONAS, {}],
-      ["intervalos", PROTOCOLO_INTERVALOS, { puertaRecuperacion: 132 }],
+  await t.test("el resumen de serie tiene la misma forma con los dos", () => {
+    // `warmup_sec` es la excepción, y no es un descuido: la puerta de subida es
+    // justamente una de las tres cosas que el protocolo cambia. Cardio espera a
+    // llegar a la zona; intervalos arranca de inmediato. Que el número difiera
+    // es la prueba de que el gancho hace algo.
+    for (const [nombre, proto, extra, subidaEsperada] of [
+      ["zonas", PROTOCOLO_ZONAS, {}, 4],
+      ["intervalos", PROTOCOLO_INTERVALOS, { puertaRecuperacion: 132 }, 1],
     ]) {
       const m = maquina(proto, extra);
       // Un warmup de 3 s, y después 10 s de push a pulsos distintos para que
@@ -134,7 +128,7 @@ test("lo que NO cambia entre protocolos", async (t) => {
       assert.ok(cerrada, `${nombre}: la serie tiene que cerrar`);
       assert.equal(cerrada.idx, 1, `${nombre}: índice`);
       assert.equal(cerrada.max_bpm, 170, `${nombre}: máximo`);
-      assert.equal(cerrada.warmup_sec, 4, `${nombre}: la subida se cuenta aparte del push`);
+      assert.equal(cerrada.warmup_sec, subidaEsperada, `${nombre}: la subida se cuenta aparte del push`);
       assert.equal(cerrada.target_duration_sec, 10, `${nombre}: objetivo`);
       assert.equal(cerrada.watts, null, `${nombre}: los vatios los pone la pantalla`);
       // El promedio sale de TODAS las lecturas del push, no de las de los ticks.
@@ -150,4 +144,53 @@ test("sin sensor el calentamiento no acredita, con cualquier protocolo", () => {
   assert.equal(m.warmupSec, 10, "el reloj de pared sí corre");
   assert.equal(m.warmupSobreVerdeSec, 0, "pero no se acredita nada");
   assert.equal(m.fase, "warmup");
+});
+
+test("el ciclo de intervalos se cierra: la subida entre intervalos no bloquea", async (t) => {
+  // El hueco que este test existe para tapar: con `warmupListo` de cardio, tras
+  // recuperar a 125 bpm la máquina se quedaba esperando a que el pulso llegara
+  // solo a 154 para arrancar el intervalo siguiente. Nunca llegaba, porque
+  // justamente estabas descansando.
+  const m = new MaquinaCardio({
+    series: 2, duracionPushSec: 5, pisoVerde: 132, pisoTrabajo: 154,
+    warmupMinSec: 0, protocolo: PROTOCOLO_INTERVALOS, puertaRecuperacion: 132,
+  });
+
+  const hitos = [];
+  let anterior = m.fase;
+  for (let i = 0; i < 300 && m.fase !== "done"; i++) {
+    const bpm = m.fase === "recovery" || m.fase === "cooldown" ? 125 : 165;
+    m.registrarLectura(bpm);
+    m.tick(bpm, { enZona: false });
+    if (m.fase !== anterior) {
+      hitos.push(`${anterior}->${m.fase}`);
+      anterior = m.fase;
+    }
+  }
+
+  await t.test("recorre las dos series y termina", () => {
+    assert.deepEqual(hitos, [
+      "warmup->push", "push->recovery", "recovery->warmup",
+      "warmup->push", "push->cooldown", "cooldown->done",
+    ]);
+  });
+
+  await t.test("la subida entre intervalos dura un tick, no bloquea", () => {
+    assert.equal(m.serie, 2);
+  });
+});
+
+test("el primer calentamiento SÍ se exige, también en intervalos", () => {
+  const m = new MaquinaCardio({
+    series: 1, duracionPushSec: 5, pisoVerde: 132, pisoTrabajo: 154,
+    warmupMinSec: 10, protocolo: PROTOCOLO_INTERVALOS, puertaRecuperacion: 132,
+  });
+  // Bajo el verde: no acredita, no arranca. Calentar antes de reventarse sigue
+  // siendo buena idea aunque el intervalo no mire el pulso.
+  correr(m, 120, 20);
+  assert.equal(m.fase, "warmup");
+  assert.equal(m.warmupSobreVerdeSec, 0);
+
+  correr(m, 140, 10);
+  assert.equal(m.fase, "push", "cumplido el crédito, arranca sin puerta de pulso");
 });

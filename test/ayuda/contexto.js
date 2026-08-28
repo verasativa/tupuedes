@@ -6,7 +6,14 @@ import { crearReloj } from "./reloj.js";
 import { crearDom } from "./dom.js";
 import { Zonas } from "../../core/cardio/zonas.js";
 import { Tendencia } from "../../core/cardio/tendencia.js";
-import { MaquinaCardio } from "../../core/cardio/fases.js";
+import {
+  MaquinaCardio,
+  PROTOCOLO_INTERVALOS,
+  PROTOCOLO_FIJO,
+  PROTOCOLO_EVALUACION,
+  PLAN_EVALUACION,
+  pasoDelPlan,
+} from "../../core/cardio/fases.js";
 
 /**
  * Carga la app de verdad en un contexto de Node.
@@ -29,7 +36,7 @@ import { MaquinaCardio } from "../../core/cardio/fases.js";
  */
 
 const FRONTEND = new URL("../../app/frontend/", import.meta.url);
-const ARCHIVOS = ["nav.js", "audio.js", "hr.js", "storage.js", "profile.js", "app.js"];
+const ARCHIVOS = ["nav.js", "audio.js", "hr.js", "storage.js", "profile.js", "app.js", "hiit.js"];
 
 /**
  * AudioContext de mentira.
@@ -181,6 +188,11 @@ export function cargarApp({
     Zonas,
     Tendencia,
     MaquinaCardio,
+    PROTOCOLO_INTERVALOS,
+    PROTOCOLO_FIJO,
+    PROTOCOLO_EVALUACION,
+    PLAN_EVALUACION,
+    pasoDelPlan,
     alert: (msg) => avisos.push(String(msg)),
     confirm: (msg) => Boolean(responderConfirm(String(msg))),
     ...reloj.globales,

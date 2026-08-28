@@ -166,6 +166,34 @@ const Profile = (() => {
     };
   }
 
+
+  /* ---------------------------------------------------------------- *
+   * Frecuencia cardíaca máxima estimada
+   *
+   * Tanaka et al. (2001), no la regla de "220 − edad".
+   *
+   * Tres razones, y la tercera es la que decide:
+   *
+   * 1. `220 − edad` no viene de ningún ajuste publicado: es una simplificación
+   *    de sobremesa que se quedó. Tanaka es un metaanálisis de 351 estudios.
+   * 2. Su desviación estándar es menor —~7 bpm contra ~10-12—, y acá el número
+   *    se usa como TECHO, o sea como disparador de una alerta. Un techo mal
+   *    puesto por 12 bpm o no protege de nada o salta en cada serie.
+   * 3. No parte por sexo. Las variantes que sí lo hacen fallan feo: para 44
+   *    años, Gulati (206 − 0.88 × edad) da 167 bpm, un pulso que las tres
+   *    sesiones grabadas superan en todas sus series. Y además el mismo
+   *    argumento de la ecuación de Keytel de más arriba aplica acá: el término
+   *    de sexo es un sustituto de otra cosa, no una identidad.
+   *
+   * Esto es un PUNTO DE PARTIDA para rellenar el formulario, nunca un valor
+   * que se aplique solo. La dispersión entre personas es demasiado grande como
+   * para que un techo derivado sea seguro sin que alguien lo mire.
+   */
+  function fcMaxEstimada(edad) {
+    if (!edad || edad <= 0) return null;
+    return Math.round(208 - 0.7 * edad);
+  }
+
   /* ---------------------------------------------------------------- *
    * Resumen para la pantalla final
    *
@@ -222,5 +250,5 @@ const Profile = (() => {
     return out;
   }
 
-  return { load, save, ageAt, estimate, kcalFromWatts, vo2AtWatts, keytelKcalPerMin };
+  return { load, save, ageAt, estimate, kcalFromWatts, vo2AtWatts, keytelKcalPerMin, fcMaxEstimada };
 })();

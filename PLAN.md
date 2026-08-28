@@ -12,6 +12,8 @@
 Una sola app, **Tú puedes**, con módulos:
 
 - **cardio** — banda cardíaca por BLE. Existe y funciona.
+- **hiit** — intervalos con la misma banda. Comparte pantalla y máquina con
+  cardio; lo propio son tres decisiones y sus umbrales (§14).
 - **reps** — visión por computador: conteo, cronometraje y forma. Lo que se está
   construyendo.
 - **shuffle** y **trails** — futuros, evaluados en §13. Ninguno está en curso.
@@ -552,6 +554,69 @@ Si el producto evoluciona hacia **hardware semi-dedicado** —un soporte fijo, o
 teléfono viejo montado en el lugar— entonces sí entra un segundo punto de vista, y
 con él los chequeos que hoy quedan fuera. Es conversación de otra etapa; se anota
 para no perder por qué el catálogo de chequeos arranca incompleto.
+
+
+## 14. hiit — intervalos gobernados por el pulso
+
+No es un módulo nuevo: es cardio con otro protocolo. La pantalla de
+entrenamiento, el dial, la aguja, el indicador y la barra son los mismos
+objetos, no copias.
+
+### 14.1 Qué cambia, exactamente
+
+Tres decisiones, en `core/cardio/fases.js`. Todo lo demás —el calentamiento
+inicial, la contabilidad de series, la cola post-esfuerzo, el HRR— es idéntico.
+
+| | cardio (`PROTOCOLO_ZONAS`) | hiit (`PROTOCOLO_INTERVALOS`) |
+|---|---|---|
+| ¿descuenta el reloj de trabajo? | sólo sobre el piso de zona | siempre |
+| ¿terminó el descanso? | al salir de la zona (filtrado) | al bajar de la puerta (crudo) |
+| ¿arranca el trabajo? | al llegar a la zona | de inmediato |
+
+La tercera es la menos obvia y la que más costó ver: con la puerta de cardio,
+tras recuperar a 125 bpm la máquina esperaba a que el pulso subiera solo a 154
+para arrancar el intervalo siguiente. Nunca llegaba, porque estabas
+descansando. El fondo es que **el pulso va atrasado respecto del esfuerzo**: en
+un intervalo de 30 s el corazón recién viene subiendo cuando ya terminaste, así
+que ninguna decisión de arranque puede depender de él.
+
+### 14.2 Los umbrales se configuran, no se derivan
+
+El formulario se rellena solo pero nada se aplica sin que alguien lo mire.
+
+- **Techo**: Tanaka (`208 − 0.7 × edad`), no `220 − edad`. Menor dispersión
+  (~7 bpm contra ~10-12) y sin corte por sexo. Importa porque acá el número es
+  un disparador: mal puesto por 12 bpm, o no protege o salta en cada serie.
+- **Puerta de recuperación**: el piso verde que ya elegiste en cardio si
+  existe; si no, el 75% del techo. Más baja = descanso más largo.
+
+El argumento contra derivarlo automáticamente es concreto: la fórmula
+específica para mujeres de Gulati (`206 − 0.88 × edad`) da 167 bpm a los 44
+años, un pulso que las tres sesiones grabadas superan en **todas** sus series.
+Un techo que salta siempre es un techo que se apaga.
+
+### 14.3 Sin golden, y hay que saberlo
+
+Cardio está fijado contra 7645 lecturas reales. HIIT no tiene ni puede tener
+una sesión grabada con la cual comparar: todos sus tests son sintéticos. La
+asimetría es real y conviene recordarla antes de confiar en un número suyo.
+
+### 14.4 Medido sobre las sesiones de cardio, con su sesgo
+
+Cuánto duraría el descanso según dónde se ponga la puerta, sobre las tres colas
+post-esfuerzo reales (desde ~159 bpm):
+
+| puerta | mediana |
+|---|---|
+| 145 | 20 s |
+| 140 | 22 s |
+| 135 | 37 s |
+| 130 | 42 s |
+
+**Sesgo conocido**: son esfuerzos de 5 min a 154-175, no intervalos de 30 s a
+tope. En HIIT los picos serán más altos y la recuperación temprana más rápida.
+Punto de partida, no predicción.
+
 
 ## Apéndice A. Lo que se probó y se descartó
 

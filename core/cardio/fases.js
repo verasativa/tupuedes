@@ -58,6 +58,149 @@ export const PROTOCOLO_ZONAS = {
    * indicador y no adelantarse a él.
    */
   recuperada: (bpm, cfg, { enZona }) => bpm !== null && !enZona,
+
+  /**
+   * ¿Termina la subida y arranca la serie?
+   *
+   * Dos condiciones: el crédito de calentamiento cumplido Y estar en la zona.
+   * La segunda es la que hace que cardio no cuente una serie que empieza fría.
+   */
+  warmupListo: (bpm, cfg, { sobreVerdeSec, minSec }) =>
+    sobreVerdeSec >= minSec && bpm !== null && bpm >= cfg.pisoTrabajo,
+};
+
+/**
+ * Intervalos: trabajo por reloj, descanso por biometría.
+ *
+ * La diferencia con `PROTOCOLO_ZONAS` no es de números, es de qué gobierna cada
+ * fase, y sale de un hecho fisiológico: los músculos reaccionan al instante
+ * pero el corazón llega tarde. En un intervalo de 30 s el pulso todavía está
+ * subiendo cuando el esfuerzo ya terminó, así que exigir "quédate en la zona"
+ * como hace cardio no tendría sentido — nunca llegarías.
+ *
+ * De ahí las dos inversiones:
+ *
+ *   trabajo    lo gobierna el reloj, no el pulso. El objetivo es el esfuerzo
+ *              mecánico y agotar el fosfágeno; el pulso es consecuencia y va
+ *              atrasado, así que congelar el cronómetro por pulso bajo
+ *              castigaría justamente el principio del intervalo.
+ *
+ *   descanso   lo gobierna el pulso, no el reloj. Dura lo que tarde el corazón
+ *              en volver a la puerta. A medida que mejora tu condición el
+ *              descanso se acorta solo, sin que nadie reconfigure nada.
+ *
+ * `puertaRecuperacion` es la única configuración propia: el bpm bajo el cual se
+ * habilita el intervalo siguiente. Más baja = descanso más largo.
+ */
+export const PROTOCOLO_INTERVALOS = {
+  nombre: "intervalos",
+
+  // El reloj manda. Sin mirar el pulso, a propósito.
+  cuentaPush: () => true,
+
+  // Umbral absoluto, no salida de zona. Y crudo, no filtrado: acá el umbral
+  // está lejos de donde ronda el pulso al descansar, así que no hay borde en el
+  // que parpadear y la histéresis sólo agregaría retraso a una puerta que ya es
+  // generosa.
+  recuperada: (bpm, cfg) => bpm !== null && bpm <= cfg.puertaRecuperacion,
+
+  /**
+   * Sin puerta de pulso, y ésta es la consecuencia menos obvia de que el pulso
+   * vaya atrasado.
+   *
+   * Cardio exige llegar a la zona antes de contar la serie, porque su serie
+   * son cinco minutos sostenidos y empezar frío la arruina. Acá el intervalo
+   * dura 30 s: exigir un pulso para arrancarlo sería esperar a que el corazón
+   * se ponga al día con un esfuerzo que todavía no hiciste. Se arranca y ya.
+   *
+   * El mínimo de la PRIMERA subida sí se respeta —calentar antes de reventarse
+   * sigue siendo buena idea—; entre intervalos va en 0 y esta fase pasa en un
+   * tick, existiendo sólo para que la contabilidad no cambie de forma.
+   */
+  warmupListo: (bpm, cfg, { sobreVerdeSec, minSec }) => sobreVerdeSec >= minSec,
+};
+
+/**
+ * Descanso fijo: el reloj gobierna las dos fases.
+ *
+ * Existe porque la puerta de pulso, que es la gracia de `PROTOCOLO_INTERVALOS`,
+ * es mal juez para esfuerzos máximos cortos. Lo que te impide repetir un
+ * all-out de 30 s no es el pulso: es la resíntesis de fosfocreatina y el
+ * aclaramiento de lactato, que tardan 2-5 min. Un pulso que baja rápido —que es
+ * una virtud— abriría la puerta mucho antes de que el músculo pueda volver a
+ * producir potencia máxima, y a partir del tercer intervalo la sesión se
+ * degrada sola en "series cortas a ritmo medio".
+ *
+ * Por eso los protocolos SIT validados (Wingate, Gibala) usan descanso fijo de
+ * 2 a 4 minutos y no un umbral de pulso.
+ *
+ * `descansoSec` es su única configuración propia.
+ */
+export const PROTOCOLO_FIJO = {
+  nombre: "descanso fijo",
+  cuentaPush: () => true,
+  recuperada: (bpm, cfg, { segundos }) => segundos >= cfg.descansoSec,
+  // Igual que en intervalos: el pulso va atrasado, no puede gobernar el
+  // arranque. Sólo se respeta el mínimo de la primera subida.
+  warmupListo: (bpm, cfg, { sobreVerdeSec, minSec }) => sobreVerdeSec >= minSec,
+};
+
+/**
+ * Evaluación: una sesión que no entrena, mide.
+ *
+ * Tres bloques en una sola sesión, ordenados **por fragilidad**: primero lo que
+ * la fatiga arruina, al final lo que la aguanta. Si los esfuerzos máximos van al
+ * final no mides tu respuesta a un esfuerzo máximo, mides tu respuesta a un
+ * esfuerzo máximo estando cansada — y ése es otro número.
+ *
+ *   A · 3 × 30 s a fondo, descanso fijo 3 min
+ *       Lo único que no está medido: a qué pulso llegas en un esfuerzo máximo,
+ *       cuánto tarda el pico en aparecer tras parar, y cómo cae. Descanso fijo
+ *       y generoso para que los tres sean comparables entre sí en vez de una
+ *       degradación progresiva.
+ *
+ *   B · 3 × 2 min fuerte, puerta 140
+ *       Dónde la puerta de pulso sí tiene sentido. Responde si la rampa alcanza
+ *       para que un intervalo medio llegue a la zona.
+ *
+ *   C · 2 × 5 min al ritmo de siempre, puerta 150
+ *       El ancla. Sin esto no se sabe si el día fue bueno o malo, y todo lo
+ *       anterior queda flotando sin referencia.
+ *
+ * La carga total es ~58% de una sesión habitual, deliberadamente por debajo: si
+ * se llega fundida al bloque C, el ancla deja de anclar.
+ */
+export const PLAN_EVALUACION = [
+  { bloque: "A", trabajoSec: 30, descanso: { tipo: "fijo", seg: 180 } },
+  { bloque: "A", trabajoSec: 30, descanso: { tipo: "fijo", seg: 180 } },
+  { bloque: "A", trabajoSec: 30, descanso: { tipo: "fijo", seg: 180 } },
+  { bloque: "B", trabajoSec: 120, descanso: { tipo: "puerta", bpm: 140 } },
+  { bloque: "B", trabajoSec: 120, descanso: { tipo: "puerta", bpm: 140 } },
+  { bloque: "B", trabajoSec: 120, descanso: { tipo: "puerta", bpm: 140 } },
+  { bloque: "C", trabajoSec: 300, descanso: { tipo: "puerta", bpm: 150 } },
+  { bloque: "C", trabajoSec: 300, descanso: { tipo: "puerta", bpm: 150 } },
+];
+
+/** El intervalo N del plan (1-based), con tope para no salirse. */
+export function pasoDelPlan(plan, serie) {
+  return plan[Math.min(serie, plan.length) - 1];
+}
+
+export const PROTOCOLO_EVALUACION = {
+  nombre: "evaluación",
+
+  // Todos los bloques van por reloj: incluso el C, para que el tiempo de
+  // trabajo sea exactamente el pedido y los bloques se comparen sin corregir.
+  cuentaPush: () => true,
+
+  recuperada: (bpm, cfg, { segundos, serie }) => {
+    const d = pasoDelPlan(cfg.plan, serie).descanso;
+    return d.tipo === "fijo"
+      ? segundos >= d.seg
+      : bpm !== null && bpm <= d.bpm;
+  },
+
+  warmupListo: (bpm, cfg, { sobreVerdeSec, minSec }) => sobreVerdeSec >= minSec,
 };
 
 export const WARMUP_MIN_SEC = 180;
@@ -140,7 +283,7 @@ export class MaquinaCardio {
         mostrar = { segundos: this.restantePushSec, negativo: false };
       }
     } else if (this.fase === "push") {
-      if (this.protocolo.cuentaPush(bpm, this.cfg)) {
+      if (this.protocolo.cuentaPush(bpm, this.cfg, { serie: this.serie })) {
         this.restantePushSec = Math.max(0, this.restantePushSec - 1);
       }
       mostrar = { segundos: this.restantePushSec, negativo: false };
@@ -155,7 +298,11 @@ export class MaquinaCardio {
       this.recuperacionSec++;
       mostrar = { segundos: this.recuperacionSec, negativo: true };
 
-      if (this.protocolo.recuperada(bpm, this.cfg, { enZona })) {
+      if (this.protocolo.recuperada(bpm, this.cfg, {
+        enZona,
+        segundos: this.recuperacionSec,
+        serie: this.serie,
+      })) {
         this.serie++;
         // Sin mínimo: a esta altura vienes de 145-150 bpm, ya estás caliente.
         this._entrarWarmup(0);
@@ -193,35 +340,45 @@ export class MaquinaCardio {
     };
   }
 
+  /**
+   * Cuánto dura el intervalo N.
+   *
+   * Normalmente es un número y todos los intervalos duran lo mismo. Puede ser
+   * una función del índice: es lo que permite una sesión por bloques —30 s,
+   * después 2 min, después 5— sin que la máquina sepa qué es un bloque.
+   */
+  _duracionDe(serie) {
+    const d = this.cfg.duracionPushSec;
+    return typeof d === "function" ? d(serie) : d;
+  }
+
   _entrarWarmup(minSec) {
     this.fase = "warmup";
     this.warmupSec = 0;
     this.warmupSobreVerdeSec = 0;
     this.warmupMinSec = minSec;
-    this.restantePushSec = this.cfg.duracionPushSec;
+    this.restantePushSec = this._duracionDe(this.serie);
     this.recuperacionSec = 0;
   }
 
-  /** Tiempo cumplido *y* dentro de la zona. */
   _warmupListo(bpm) {
-    return (
-      this.warmupSobreVerdeSec >= this.warmupMinSec &&
-      bpm !== null &&
-      bpm >= this.cfg.pisoTrabajo
-    );
+    return this.protocolo.warmupListo(bpm, this.cfg, {
+      sobreVerdeSec: this.warmupSobreVerdeSec,
+      minSec: this.warmupMinSec,
+    });
   }
 
   _arrancarPush() {
     this.fase = "push";
-    this.restantePushSec = this.cfg.duracionPushSec;
+    this.restantePushSec = this._duracionDe(this.serie);
   }
 
   _cerrarPush(bpm) {
     const lecturas = this.lecturasSerie;
     const resumen = {
       idx: this.serie,
-      target_duration_sec: this.cfg.duracionPushSec,
-      actual_push_sec: this.cfg.duracionPushSec,
+      target_duration_sec: this._duracionDe(this.serie),
+      actual_push_sec: this._duracionDe(this.serie),
       // El reloj de pared de la serie es warmup + push; guardarlos por separado
       // es lo que permite saber después si una serie fue mala o si simplemente
       // llegaste frío.

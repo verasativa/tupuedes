@@ -86,6 +86,14 @@ const state = {
 
   profile: null, // {birth_year, weight_kg, hormonal, vo2max, vo2max_source}
 
+  // Qué protocolo entrena. La pantalla de entrenamiento es la misma para los
+  // dos; lo que cambia son tres decisiones de la máquina y los textos.
+  modo: "cardio", // 'cardio' | 'hiit'
+  // ¿Se va a conectar para entrenar, o sólo a administrar la banda? Decide si
+  // la pantalla de conexión muestra el botón de Empezar.
+  rumboEntrenamiento: false,
+  hiit: null,     // {intervalos, trabajoSec, puertaRecuperacion, techo}
+
   ...freshSession(),
 };
 
@@ -142,14 +150,19 @@ Nav.on("screen-profile", {
   },
 });
 Nav.on("screen-config", { title: "Configura tu entrenamiento" });
+Nav.on("screen-hiit", { title: "Configura tus intervalos", enter: llenarFormHiit });
 // La misma pantalla sirve de compuerta del asistente de cardio y de destino
 // del chip de la barra. Lo que cambia es si ofrece empezar a entrenar: llegando
 // desde el chip, "Empezar entrenamiento" no significa nada.
 Nav.on("screen-connect", {
   title: "Sensor",
   enter: () => {
-    const esCompuerta = Nav.under === "screen-config";
-    document.getElementById("btn-start").hidden = !esCompuerta;
+    // Antes esto se deducía del origen (`Nav.under === "screen-config"`), y por
+    // eso HIIT y la evaluación llegaban sin botón de Empezar: entran desde otra
+    // pantalla. Quien manda a conectar COMO PASO PREVIO A ENTRENAR lo declara;
+    // el chip de la barra y Ajustes › Sensor no, porque ahí conectar es el fin
+    // y no un trámite.
+    document.getElementById("btn-start").hidden = !state.rumboEntrenamiento;
     // Con banda ya emparejada se intenta sola: llegas acá porque el intento de
     // fondo falló, o porque nunca la habías emparejado. En el primer caso lo
     // que hace falta es reintentar, no volver a elegirla de una lista.
@@ -232,7 +245,13 @@ document.getElementById("btn-profile-next").addEventListener("click", () => {
   if (perfilEsOnboarding()) {
     // replace y no push: ya diste tu nombre, el atrás desde la configuración
     // va al home y no de vuelta al formulario que acabas de llenar.
-    Nav.go("screen-config", { replace: true });
+    // Y respeta desde qué módulo entraste: los dos comparten este formulario.
+    if (state.modo === "hiit" && state.evaluacionPendiente) {
+      state.evaluacionPendiente = false;
+      arrancarEvaluacion();
+      return;
+    }
+    Nav.go(state.modo === "hiit" ? "screen-hiit" : "screen-config", { replace: true });
   } else {
     Nav.back();
   }
@@ -265,6 +284,7 @@ function bootstrap() {
 }
 
 document.getElementById("tile-cardio").addEventListener("click", () => {
+  state.modo = "cardio";
   // La reconexión sale en segundo plano y sin await: son unos segundos que se
   // gastan mientras eliges series y zonas, en vez de hacerte esperar mirando
   // una pantalla de conexión. Si falla, la compuerta de Empezar lo resuelve.
@@ -272,6 +292,61 @@ document.getElementById("tile-cardio").addEventListener("click", () => {
     HR.connect({ useSaved: true }).catch(() => {});
   }
   Nav.go(state.name ? "screen-config" : "screen-profile");
+});
+
+/**
+ * HIIT comparte el asistente con cardio hasta la pantalla de configuración:
+ * el perfil es el mismo y el sensor es el mismo. Lo único propio es qué
+ * pantalla de umbrales se abre, y eso lo decide `state.modo`.
+ */
+/**
+ * Evaluación: un toque y queda todo armado.
+ *
+ * No pide configurar nada porque su gracia es no tener que acordarse de nada.
+ * Los tres bloques, su orden y sus descansos viven en `PLAN_EVALUACION`.
+ */
+document.getElementById("tile-evaluacion").addEventListener("click", () => {
+  if (!state.name) {
+    state.modo = "hiit";
+    state.evaluacionPendiente = true;
+    Nav.go("screen-profile");
+    return;
+  }
+  if (Platform.savedSensor() && !HR.connected) {
+    HR.connect({ useSaved: true }).catch(() => {});
+  }
+  arrancarEvaluacion();
+});
+
+function arrancarEvaluacion() {
+  const edad = Profile.ageAt(state.profile);
+  const techo = Profile.fcMaxEstimada(edad) || 180;
+
+  state.modo = "hiit";
+  state.hiit = {
+    evaluacion: true,
+    plan: PLAN_EVALUACION,
+    intervalos: PLAN_EVALUACION.length,
+    techo,
+    descansoModo: "plan",
+  };
+  state.seriesCount = PLAN_EVALUACION.length;
+  state.seriesDurationSec = PLAN_EVALUACION[0].trabajoSec;
+  state.green = 132;
+  state.yellow = 154;
+  state.red = techo;
+  state.redWarn = techo - 5;
+  state.gaugeMin = 90;
+  state.gaugeMax = techo + 10;
+  seguirAEntrenar();
+}
+
+document.getElementById("tile-hiit").addEventListener("click", () => {
+  if (Platform.savedSensor() && !HR.connected) {
+    HR.connect({ useSaved: true }).catch(() => {});
+  }
+  state.modo = "hiit";
+  Nav.go(state.name ? "screen-hiit" : "screen-profile");
 });
 
 // Los datos de perfil dejaron de ser exclusivos de cardio: el peso y la edad
@@ -314,6 +389,7 @@ function refreshHrStatus() {
 
 // Tocar el chip lleva a la pantalla de sensor, desde cualquier módulo.
 document.getElementById("appbar-hr").addEventListener("click", () => {
+  state.rumboEntrenamiento = false;
   Nav.go("screen-connect");
 });
 // El chip sigue a las lecturas y a los cambios de pantalla. El sondeo queda
@@ -343,6 +419,7 @@ document.getElementById("set-profile").addEventListener("click", () => {
   Nav.go("screen-profile");
 });
 document.getElementById("set-sensor").addEventListener("click", () => {
+  state.rumboEntrenamiento = false;
   Nav.go("screen-connect");
 });
 document.getElementById("set-sessions").addEventListener("click", () => {
@@ -387,6 +464,28 @@ function saveConfig() {
   } catch (err) {
     // Que no se recuerde la config no es motivo para no dejarte entrenar.
     console.error("No se pudo guardar la configuración", err);
+  }
+}
+
+/** La config de cardio tal cual está guardada, o null. La usa HIIT para
+ *  preferir un piso verde que ya elegiste antes que uno de fórmula. */
+function leerConfigGuardada() {
+  try {
+    const crudo = localStorage.getItem(CONFIG_KEY);
+    return crudo ? JSON.parse(crudo) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** La config de cardio tal cual está guardada, o null. La usa HIIT para
+ *  preferir un piso verde que ya elegiste antes que uno salido de una fórmula. */
+function leerConfigGuardada() {
+  try {
+    const crudo = localStorage.getItem(CONFIG_KEY);
+    return crudo ? JSON.parse(crudo) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -440,14 +539,112 @@ document.getElementById("btn-config-next").addEventListener("click", () => {
   saveConfig();
 
   // Conectar dejó de ser un paso del asistente y pasó a ser una compuerta.
-  // Con la banda puesta —por ejemplo si vienes de reps— nunca ves la pantalla
-  // de conexión: el asistente baja de tres pasos a uno.
+  seguirAEntrenar();
+});
+
+/* ------------------------------------------------------------------ *
+ * Pantalla 2b: configuración de HIIT
+ *
+ * El formulario nunca aparece en blanco: si no hay nada guardado, los umbrales
+ * se calculan del perfil y la nota de abajo dice de dónde salieron. Que el
+ * número venga con su procedencia es lo que permite discutirlo — un techo
+ * derivado que nadie mira es exactamente lo que no queremos.
+ * ------------------------------------------------------------------ */
+
+function llenarFormHiit() {
+  const cfg = Hiit.cargar();
+  const { techo, puerta, edad } = Hiit.calcular(state.profile, leerConfigGuardada());
+
+  const puertaFinal = cfg.puertaRecuperacion ?? puerta;
+  const techoFinal = cfg.techo ?? techo;
+
+  const modoDescanso = cfg.descansoModo || "puerta";
+  document.getElementById("input-hiit-descanso-modo").value = modoDescanso;
+  document.getElementById("input-hiit-descanso").value = cfg.descansoSec ?? 180;
+  pintarCamposDescanso();
+
+  document.getElementById("input-hiit-intervalos").value = cfg.intervalos;
+  document.getElementById("input-hiit-trabajo").value = cfg.trabajoSec;
+  document.getElementById("input-hiit-puerta").value = puertaFinal ?? "";
+  document.getElementById("input-hiit-techo").value = techoFinal ?? "";
+
+  document.getElementById("hiit-puerta-nota").textContent =
+    cfg.puertaRecuperacion != null
+      ? "El descanso dura hasta que bajes de aquí. Más baja, descanso más largo."
+      : puerta != null
+        ? `Sugerido: ${puerta} bpm. Más baja, descanso más largo.`
+        : "Completa tus datos para que lo calculemos.";
+
+  document.getElementById("hiit-techo-nota").textContent =
+    techo != null && edad
+      ? `Estimado en ${techo} bpm para ${edad} años (Tanaka). Es una estimación con ±7 bpm de dispersión: ajústalo si lo conoces.`
+      : "Completa tu año de nacimiento para estimarlo.";
+}
+
+function guardarConfigHiit() {
+  const num = (id) => parseInt(document.getElementById(id).value, 10);
+  const intervalos = num("input-hiit-intervalos");
+  const trabajoSec = num("input-hiit-trabajo");
+  const puertaRecuperacion = num("input-hiit-puerta");
+  const techo = num("input-hiit-techo");
+  const descansoModo = document.getElementById("input-hiit-descanso-modo").value;
+  const descansoSec = num("input-hiit-descanso");
+
+  if (!intervalos || intervalos < 1) return alert("Cantidad de intervalos inválida.");
+  if (!trabajoSec || trabajoSec < 10) return alert("El intervalo debe durar al menos 10 segundos.");
+  if (!techo) return alert("Falta el techo de seguridad.");
+  if (descansoModo === "puerta") {
+    if (!puertaRecuperacion) return alert("Falta la puerta de recuperación.");
+    if (puertaRecuperacion >= techo) {
+      return alert("La puerta de recuperación tiene que estar por debajo del techo.");
+    }
+  } else if (!descansoSec || descansoSec < 10) {
+    return alert("El descanso fijo debe ser de al menos 10 segundos.");
+  }
+
+  state.hiit = { intervalos, trabajoSec, puertaRecuperacion, techo, descansoModo, descansoSec };
+  Hiit.guardar(state.hiit);
+
+  // La pantalla de entrenamiento es la de cardio y lee estos campos, así que
+  // acá se traducen los umbrales de HIIT a los que esa pantalla entiende.
+  state.seriesCount = intervalos;
+  state.seriesDurationSec = trabajoSec;
+  state.green = puertaRecuperacion;
+  state.yellow = puertaRecuperacion;
+  state.red = techo;
+  state.redWarn = Math.max(puertaRecuperacion + 1, techo - 5);
+  state.gaugeMin = Math.max(60, puertaRecuperacion - 40);
+  state.gaugeMax = techo + 10;
+
+  seguirAEntrenar();
+}
+
+/** Sólo se ve el campo del modo elegido: dos umbrales a la vista, uno de ellos
+ *  inerte, es una invitación a configurar el que no manda. */
+function pintarCamposDescanso() {
+  const fijo = document.getElementById("input-hiit-descanso-modo").value === "fijo";
+  document.getElementById("hiit-campo-puerta").classList.toggle("hidden", fijo);
+  document.getElementById("hiit-campo-fijo").classList.toggle("hidden", !fijo);
+}
+
+document.getElementById("input-hiit-descanso-modo").addEventListener("change", pintarCamposDescanso);
+document.getElementById("btn-hiit-next").addEventListener("click", guardarConfigHiit);
+
+/**
+ * Siguiente paso hacia el entrenamiento: conectar, o arrancar si ya hay banda.
+ *
+ * Con la banda puesta —por ejemplo si vienes de reps— la pantalla de conexión
+ * no aporta nada y el asistente baja un paso. Lo usan los tres módulos, que es
+ * lo que evita que uno se olvide de alguna de las dos cosas.
+ */
+function seguirAEntrenar() {
+  state.rumboEntrenamiento = true;
   if (HR.connected) {
     startTraining();
     return;
   }
   Nav.go("screen-connect");
-});
+}
 
 /* ------------------------------------------------------------------ *
  * Pantalla 3: conexión Bluetooth
@@ -543,6 +740,7 @@ async function startTraining() {
   // que el id existe antes de la primera lectura y nada bloquea el arranque.
   state.sessionId = Store.createSession({
     name: state.name,
+    modo: state.modo,
     series_count: state.seriesCount,
     series_duration_sec: state.seriesDurationSec,
     range_green_max: state.green,
@@ -558,11 +756,23 @@ async function startTraining() {
   state.tendencia ||= new Tendencia();
   // La sesión abre calentando, no empujando. Solo esta primera vez se exige el
   // mínimo; las subidas entre series se etiquetan pero no se gatean.
+  const esHiit = state.modo === "hiit";
   state.maquina = new MaquinaCardio({
     series: state.seriesCount,
-    duracionPushSec: state.seriesDurationSec,
+    duracionPushSec:
+      esHiit && state.hiit.evaluacion
+        ? (n) => pasoDelPlan(state.hiit.plan, n).trabajoSec
+        : state.seriesDurationSec,
     pisoVerde: state.green,
     pisoTrabajo: state.yellow,
+    protocolo: esHiit
+      ? (state.hiit.evaluacion
+          ? PROTOCOLO_EVALUACION
+          : state.hiit.descansoModo === "fijo" ? PROTOCOLO_FIJO : PROTOCOLO_INTERVALOS)
+      : undefined,
+    plan: esHiit ? state.hiit.plan : undefined,
+    puertaRecuperacion: esHiit ? state.hiit.puertaRecuperacion : undefined,
+    descansoSec: esHiit ? state.hiit.descansoSec : undefined,
   });
   espejarMaquina();
   updateSeriesLabel();
@@ -680,7 +890,9 @@ function sessionCard(fila, onBorrar) {
         fila.bytes ? formatBytes(fila.bytes) : null,
       ]
     : [
-        `${fila.series}/${fila.series_objetivo || "?"} series`,
+        fila.modo === "hiit"
+          ? `HIIT · ${fila.series}/${fila.series_objetivo || "?"} intervalos`
+          : `${fila.series}/${fila.series_objetivo || "?"} series`,
         fila.max_bpm ? `máx ${Math.round(fila.max_bpm)} bpm` : null,
         fila.duracion_sec ? formatTime(fila.duracion_sec) : null,
       ];
@@ -1013,6 +1225,14 @@ function tick() {
     }
   }
 
+  // En intervalos el sonido no acompaña a la pantalla, la reemplaza: terminas
+  // el intervalo mirando el suelo, no el teléfono.
+  if (state.modo === "hiit" && paso.evento) {
+    if (paso.evento === "push") Hiit.sonar("arranca");
+    else if (paso.evento === "serie") Hiit.sonar("descansa");
+    else if (paso.evento === "fin") Hiit.sonar("fin");
+  }
+
   // Terminar no repinta la etiqueta ni la caja de vatios: la pantalla siguiente
   // ya es el resumen.
   if (paso.evento && paso.evento !== "fin") {
@@ -1153,6 +1373,10 @@ function stepProgressRender(nowMs) {
 }
 
 function updateSeriesLabel() {
+  if (state.modo === "hiit") {
+    document.getElementById("series-phase-label").textContent = Hiit.etiquetaFase();
+    return;
+  }
   const n = `${state.seriesIndex}/${state.seriesCount}`;
   let label;
   if (state.phase === "warmup") {
@@ -1201,7 +1425,10 @@ function updateWattsEntry() {
   }
 
   box.classList.remove("hidden");
-  document.getElementById("watts-label").textContent = `Vatios promedio · serie ${idx}`;
+  document.getElementById("watts-label").textContent =
+    state.modo === "hiit"
+      ? `Vatios promedio · intervalo ${idx}`
+      : `Vatios promedio · serie ${idx}`;
   const row = state.seriesSummaries.find((s) => s.idx === idx);
   input.value = row && row.watts != null ? row.watts : "";
 }
@@ -1245,7 +1472,20 @@ function updateIndicatorAndAlert() {
   if (state.overLimit) {
     down.classList.add("active-down", "blink");
     banner.classList.remove("hidden");
-    msg.textContent = "Pasaste el rango rojo, baja un poco la intensidad.";
+    msg.textContent =
+      state.modo === "hiit"
+        ? `Pasaste ${state.red}, tu techo. Baja ya.`
+        : "Pasaste el rango rojo, baja un poco la intensidad.";
+    return;
+  }
+
+  if (state.modo === "hiit") {
+    clearTrendHint();
+    const { forma, texto } = Hiit.mensajeIndicador();
+    if (forma === "arriba") up.classList.add("active-up");
+    else if (forma === "abajo") down.classList.add("active-down");
+    else if (forma === "circulo") circle.classList.add("active-circle");
+    msg.textContent = texto;
     return;
   }
 

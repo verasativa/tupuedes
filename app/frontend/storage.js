@@ -141,6 +141,7 @@ const Store = (() => {
     const dur = s.finished_at && s.created_at ? Math.round(s.finished_at - s.created_at) : null;
     return {
       tipo: "cardio",
+      modo: s.modo || "cardio",
       ref: live && live.session.id === s.id ? live.ref : refDeId(s.id),
       id: s.id,
       created_at: s.created_at,
@@ -210,6 +211,10 @@ const Store = (() => {
         id,
         name: config.name,
         created_at: id / 1000, // segundos, como el REAL de SQLite
+        // Con qué protocolo se entrenó. Sin esto, una sesión de intervalos
+        // queda indistinguible de una de cardio en el historial, y sus series
+        // no son comparables: 30 s a tope no es lo mismo que 5 min en zona.
+        modo: config.modo || "cardio",
         series_count: config.series_count,
         series_duration_sec: config.series_duration_sec,
         range_green_max: config.range_green_max,

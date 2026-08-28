@@ -15,8 +15,20 @@
  */
 import { Zonas } from "./core/cardio/zonas.js";
 import { Tendencia } from "./core/cardio/tendencia.js";
-import { MaquinaCardio } from "./core/cardio/fases.js";
+import {
+  MaquinaCardio,
+  PROTOCOLO_INTERVALOS,
+  PROTOCOLO_FIJO,
+  PROTOCOLO_EVALUACION,
+  PLAN_EVALUACION,
+  pasoDelPlan,
+} from "./core/cardio/fases.js";
 
 window.Zonas = Zonas;
 window.Tendencia = Tendencia;
 window.MaquinaCardio = MaquinaCardio;
+window.PROTOCOLO_INTERVALOS = PROTOCOLO_INTERVALOS;
+window.PROTOCOLO_FIJO = PROTOCOLO_FIJO;
+window.PROTOCOLO_EVALUACION = PROTOCOLO_EVALUACION;
+window.PLAN_EVALUACION = PLAN_EVALUACION;
+window.pasoDelPlan = pasoDelPlan;
