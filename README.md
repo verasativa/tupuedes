@@ -26,9 +26,6 @@ you — early, and continuously — that you're going to make it.
      app/frontend/recorder.js, que registra el instante de cada cuadro.
      ──────────────────────────────────────────────────────────────────────── -->
 
-> **⚠ Hero clip pending — do not publish this file yet.**
-> A real set, real gym, counted on the phone. See the comment above.
-
 ## cardio — how hard, right now
 
 <p align="center">
@@ -54,6 +51,39 @@ look away from those two things.
 to infer your effort from your wrist and then dress the inference up as a
 number. If the app is going to tell you that you can, the evidence had better be
 real.
+
+## hiit — the clock works you, your heart rate rests you
+
+Not a new module: cardio with a different protocol. The screen, the dial, the
+needle and the bar are the same objects, not copies. Three decisions are all
+that differ, and they live in `core/cardio/fases.js`.
+
+**The work is timed. The rest is not.** It ends when your pulse drops through a
+gate you chose, which is what makes the recovery adjust itself to the shape
+you're in today instead of to a number someone printed in a magazine. For
+all-out efforts there is a fixed-rest mode instead, because what stops you
+repeating a thirty-second sprint isn't your heart, it's the muscle, and it takes
+longer.
+
+**Nothing about starting the next interval depends on your pulse.** Your heart
+lags behind your effort: in a thirty-second interval it's still climbing when
+you're already done. An earlier version waited for the pulse to come back up to
+the working zone on its own, and it never did — because you were resting. That
+one cost a session to find.
+
+**The safety ceiling is filled in, never applied on its own.** Tanaka
+(208 − 0.7 × age), not 220 − age: the spread is about 7 bpm instead of 10-12,
+and it doesn't split by sex. The full argument, including why Gulati's
+women-specific formula would put the ceiling at 167 bpm for a 44-year-old and
+trip on every set of all three recorded sessions, is in `app/frontend/profile.js`.
+
+**The assessment** is eight intervals in three blocks — thirty-four minutes —
+armed with one tap from the menu, so there is nothing to remember mid-session.
+
+One asymmetry worth stating: cardio is pinned against 7645 real readings from
+recorded sessions. HIIT has no such recording and can't have one yet, so every
+one of its tests is synthetic. It runs. It hasn't been checked against reality
+doing that thing.
 
 ## reps — counting, so that you don't
 
@@ -89,6 +119,7 @@ gait. They are treated exactly like the video — see
 | | |
 |---|---|
 | **Works** | Heart rate and session effort. Squat counting — 20 of 21 reps in the first real gym session. Plank timing — 6 of 6 holds. |
+| **Runs, unproven** | HIIT and the assessment. Their thresholds come from three recorded cardio sessions; all of their own tests are synthetic. |
 | **Doesn't yet** | Hip thrust: MediaPipe takes the squat rack for the leg, so the signal is measuring a different object. Every form check: specified, not implemented. |
 | **Never will** | Anything that sounds like diagnosis, rehabilitation advice, or medicine. |
 
