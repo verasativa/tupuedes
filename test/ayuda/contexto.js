@@ -143,7 +143,6 @@ export function cargarApp({
 
   const Platform = {
     isNative: nativo,
-    apiBase: "/api",
     savedSensor: () => (nativo ? sensorGuardado : null),
     async connectHeartRate({ onBpm, onDisconnect }) {
       sensor.onBpm = onBpm;

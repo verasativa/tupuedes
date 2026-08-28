@@ -1,8 +1,7 @@
 {
-  "name": "cardio",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "tupuedes-app",
+  "version": "0.1.0",
+  "description": "Tú puedes — la app: Capacitor sobre Android. La versión publicada vive en version.json.",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "vendor": "mkdir -p frontend/vendor && cp node_modules/@capacitor/core/dist/capacitor.js frontend/vendor/capacitor.js && cp node_modules/@capacitor/synapse/dist/synapse.js frontend/vendor/synapse.js && cp node_modules/@capacitor-community/bluetooth-le/dist/plugin.js frontend/vendor/bluetooth-le.js && cp node_modules/@capacitor-community/keep-awake/dist/plugin.js frontend/vendor/keep-awake.js && cp node_modules/@capacitor/filesystem/dist/plugin.js frontend/vendor/filesystem.js && cp node_modules/@capacitor/share/dist/plugin.js frontend/vendor/share.js && cp node_modules/@capacitor/app/dist/plugin.js frontend/vendor/app.js",
@@ -16,9 +15,8 @@
     "version:bump": "node scripts/version.mjs bump",
     "android:release": "npm run sync && cd android && JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk} ./gradlew assembleRelease"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Vera Sativa",
+  "license": "GPL-3.0-only",
   "type": "commonjs",
   "devDependencies": {
     "@capacitor/cli": "^8.5.0"

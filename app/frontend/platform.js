@@ -20,11 +20,6 @@
 const HEART_RATE_SERVICE = "0000180d-0000-1000-8000-00805f9b34fb";
 const HEART_RATE_MEASUREMENT = "00002a37-0000-1000-8000-00805f9b34fb";
 
-// Corriendo como app, el origin es https://localhost y "/api" no resuelve a
-// nada: hay que apuntar al backend por URL absoluta. En web queda relativo,
-// detrás del mismo nginx, igual que antes.
-const NATIVE_API_ORIGIN = "https://cardio.chiloe.org";
-
 // Último sensor usado, para no pasar por el selector en cada entrenamiento.
 const SENSOR_KEY = "cardio.lastSensor";
 
@@ -67,9 +62,6 @@ const Platform = (() => {
 
   return {
     isNative,
-
-    // Base del API según dónde estemos corriendo.
-    apiBase: isNative ? `${NATIVE_API_ORIGIN}/api` : "/api",
 
     /**
      * El sensor recordado, o null. Solo en la app: en web, Web Bluetooth no

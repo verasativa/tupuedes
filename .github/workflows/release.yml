@@ -134,7 +134,11 @@ jobs:
         run: |
           cp app/android/app/build/outputs/apk/release/app-release.apk \
              "tupuedes-$VERSION.apk"
+          # Sin --prerelease aunque el canal sea Alpha. El checker de
+          # IzzyOnDroid camina los releases del repo una vez al día y su
+          # documentación sólo describe releases tageadas normales; marcarlas
+          # como prerelease se arriesga a que no vea ninguna. Que esto es una
+          # alpha se dice en el título, en el versionName y en la ficha.
           gh release create "v$VERSION" "tupuedes-$VERSION.apk" \
             --title "${CANAL:+$CANAL }$VERSION" \
-            --generate-notes \
-            ${CANAL:+--prerelease}
+            --generate-notes

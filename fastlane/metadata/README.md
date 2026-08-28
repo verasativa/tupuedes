@@ -21,13 +21,18 @@ and name the file after the number it prints.
 
 ## What's still missing
 
-**`android/en-US/images/icon.png`** — 512×512. Left out on purpose rather than
-filled with a bad upscale: the largest launcher icon in the repo is the 192×192
-at `app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`, and blowing
-that up to 512 looks like what it is. Both F-Droid and IzzyOnDroid fall back to
-extracting the icon from the APK, so the listing works without it — it just
-looks better with a real export from the source artwork.
+**A screenshot of reps.** There are three — the module menu, cardio mid-set,
+and cardio warming up — and all of them are cardio or navigation. Reps is the
+module the description spends the most words on and it has no picture. A shot
+of the counter running and one of the session summary would do more for the
+listing than any copy edit.
 
-**More screenshots.** There is exactly one, and it's cardio. Reps has none, and
-that's the module the description spends the most words on. `2_reps.jpg` and a
-shot of the session summary would do more for the listing than any copy edit.
+**The icon is composed, not exported.** `android/en-US/images/icon.png` is the
+adaptive icon rebuilt at 512×512: the `#0E0F12` background from
+`ic_launcher_background.xml` under the 432×432 `mipmap-xxxhdpi` foreground,
+scaled up 18%. It holds up at listing size, but if the source artwork ever
+turns up, re-export it at 512 and overwrite the file.
+
+**The screenshots are in Spanish, under `en-US`.** That locale is the fallback,
+so they serve both listings. Taking an English set is only worth it if the app
+itself gets an English UI.

@@ -1,6 +1,8 @@
 Primera versión publicada. Alpha.
 
 - Cardio: dial analógico, avance de la sesión por serie, pulso por BLE.
+- HIIT: intervalos gobernados por el pulso, con puerta de recuperación y techo de seguridad.
+- Evaluación: un toque arma una sesión de 34 minutos en tres bloques.
 - Reps: conteo de sentadillas y cronometraje de plancha, en el dispositivo.
 - Las sesiones quedan en el teléfono y se exportan desde Ajustes.
 - Pantalla nueva de Acerca de con la versión que estás corriendo.

@@ -14,6 +14,15 @@ There is no history, no chart and no menu on that screen. Nothing on it invites 
 A heart rate strap is required. Not "supported" — required. Your effort is not going to be inferred from your wrist and then dressed up as a number.
 
 
+HIIT — the clock works you, your heart rate rests you
+
+Same strap, same dial, one different rule. The work is timed. The rest ends when your pulse drops through a gate you chose, so the recovery adjusts itself to the shape you're in on the day, instead of to a number someone printed in a magazine.
+
+Your heart lags behind your effort — in a thirty-second interval it's still climbing when you're already done — so nothing about starting the next interval is left to it. There is a safety ceiling too, filled in from your age and yours to overrule.
+
+And there is an assessment: one tap and it's armed. Eight intervals, three blocks, thirty-four minutes, nothing to remember mid-session.
+
+
 REPS — counting, so that you don't
 
 Experimental, and said plainly: one phone, one tripod, three metres away. Form checks are not ready. The counters are.
@@ -33,6 +42,8 @@ Pose landmarks are biometric data: they reconstruct your silhouette and your gai
 WHERE THIS ACTUALLY IS
 
 Works — heart rate and session effort. Squat counting: 20 of 21 reps in the first real gym session. Plank timing: 6 of 6 holds.
+
+Runs, but unproven — HIIT and the assessment. Their thresholds come from three recorded cardio sessions, and every one of their tests is synthetic: unlike cardio, neither has ever been checked against a session recorded while doing that thing.
 
 Doesn't yet — hip thrust counting, and every form check.
 
