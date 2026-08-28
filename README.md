@@ -96,6 +96,46 @@ That list is short on purpose, and honest on purpose. An app whose entire premis
 is *you can* has no business lying to you about anything else. The engineering,
 including everything that didn't work, is in [PLAN.md](PLAN.md).
 
+## Install
+
+Android only, and an alpha. There is no Play Store listing and there isn't going
+to be one: the app is published here, as a signed APK on the [releases page][rel].
+
+**What it needs.** Android 7.0 or newer, and a Bluetooth LE heart rate strap —
+required for cardio and HIIT, recommended for reps. Reps also wants a tripod and
+three metres of room. The camera permission is only ever asked for by reps.
+
+**Once.** Download `tupuedes-<version>.apk` from the latest release and open it.
+Android will ask whether to allow installs from whichever app you downloaded it
+with; that permission is per-app, and you can take it back afterwards.
+
+**Every time after that.** Install [Obtainium][obt] and add this repository as an
+app source:
+
+```
+https://github.com/verasativa/tupuedes
+```
+
+Obtainium reads the releases here directly — it tells you when there's a new
+version and installs it. No store, no repository, no account: nothing sits
+between you and the build that came out of CI.
+
+**Checking that an APK is really ours,** which you are welcome to do and which
+Android does on your behalf anyway — every release is signed with the same key,
+and an update signed with any other one is refused at install time. The
+certificate is `CN=Vera Sativa`, fingerprint:
+
+```
+SHA-256  42e710547a492762d9fa04825c690333c4761760653fcb701f62ec1cc049bf51
+```
+
+```bash
+apksigner verify --print-certs tupuedes-2026.8.0.apk
+```
+
+[rel]: https://github.com/verasativa/tupuedes/releases/latest
+[obt]: https://github.com/ImranR98/Obtainium
+
 ---
 
 # For developers
