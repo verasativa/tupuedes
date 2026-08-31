@@ -44,6 +44,21 @@ android {
     }
 
     buildTypes {
+        // El build de desarrollo se instala como una app aparte. Sin esto
+        // comparte applicationId con el release, y como van firmados con
+        // llaves distintas Android rechaza instalar uno encima del otro:
+        // INSTALL_FAILED_UPDATE_INCOMPATIBLE, que el instalador del teléfono
+        // muestra como un "no se instaló" sin decir por qué. La salida era
+        // desinstalar, y desinstalar se lleva las sesiones grabadas.
+        //
+        // Así conviven: com.verasativa.tupuedes es la publicada,
+        // com.verasativa.tupuedes.debug la de trabajo, cada una con sus datos.
+        // El bench ya vivía con su propio id por la misma razón.
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-dev"
+        }
+
         release {
             if (System.getenv("ANDROID_KEYSTORE")) {
                 signingConfig signingConfigs.release

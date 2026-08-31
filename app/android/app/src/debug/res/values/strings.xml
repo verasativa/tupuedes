@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Sólo para el build de debug: en el lanzador quedan dos iconos idénticos y
+     hay que poder decir cuál es cuál sin abrirlos. -->
+<resources>
+    <string name="app_name">Tú puedes (dev)</string>
+    <string name="title_activity_main">Tú puedes (dev)</string>
+</resources>
