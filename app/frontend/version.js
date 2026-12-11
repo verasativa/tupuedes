@@ -6,9 +6,9 @@
  * el deploy web no corre npm. */
 window.Version = Object.freeze({
   canal: "Alpha",
-  version: "2026.8.0",
-  versionName: "2026.8.0-alpha",
-  versionCode: 20260800,
+  version: "2026.12.0",
+  versionName: "2026.12.0-alpha",
+  versionCode: 20261200,
   /** Lo que se muestra en pantalla. */
-  etiqueta: "Alpha · 2026.8.0",
+  etiqueta: "Alpha · 2026.12.0",
 });
