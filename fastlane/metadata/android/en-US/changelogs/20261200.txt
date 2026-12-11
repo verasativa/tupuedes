@@ -1,0 +1,5 @@
+Heart rate strap connects again without pairing it in Android settings.
+
+- Reconnecting to the saved strap finds it first, so straps with a random Bluetooth address no longer time out.
+- Waits for the strap's services before asking for heart rate, which fixes "Characteristic not found".
+- A failed connection no longer leaves the strap tied to the phone.
