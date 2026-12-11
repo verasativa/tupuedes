@@ -23,6 +23,15 @@ const HEART_RATE_MEASUREMENT = "00002a37-0000-1000-8000-00805f9b34fb";
 // Último sensor usado, para no pasar por el selector en cada entrenamiento.
 const SENSOR_KEY = "cardio.lastSensor";
 
+// How long to scan for the saved strap before giving up. A strap that is on
+// advertises several times per second and shows up in well under a second;
+// the margin is for one that is still waking up.
+const FIND_SAVED_MS = 8000;
+
+// How long Android gets, after connecting, to read the strap's services.
+// Measured on the Meilan strap without bonding: about one second.
+const SERVICES_MS = 5000;
+
 const Platform = (() => {
   const cap = window.Capacitor;
   const isNative = Boolean(cap && cap.isNativePlatform && cap.isNativePlatform());
@@ -57,6 +66,73 @@ const Platform = (() => {
       return JSON.parse(localStorage.getItem(SENSOR_KEY) || "null");
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Scans for heart rate sensors until the one with this id shows up.
+   * Resolves true when it does, false when `ms` run out.
+   *
+   * Connecting by id alone is not enough. Android needs to know whether a BLE
+   * address is public or random, and it only knows that for a bonded device
+   * or one it has seen in a scan since Bluetooth last started. Otherwise it
+   * assumes "public". Most straps, the Meilan included, use a random address:
+   * the phone then waits for a device that does not exist, and the attempt
+   * dies on the plugin's 10 s timeout. Seen in logcat on 2026-12-11:
+   * `addr_type=public` and a timeout, then `addr_type=random` and connected
+   * in under a second once the picker had scanned.
+   */
+  function waitUntilSeen(id, ms) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => settle(false), ms);
+
+      function settle(seen) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        BleClient.stopLEScan()
+          .catch((err) => console.warn("stopLEScan", err))
+          .then(() => resolve(seen));
+      }
+
+      BleClient.requestLEScan({ services: [HEART_RATE_SERVICE] }, (result) => {
+        if (result.device.deviceId === id) settle(true);
+      }).catch((err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  /**
+   * Waits until Android has read the strap's services and the heart rate
+   * characteristic is among them.
+   *
+   * BleClient.connect is supposed to guarantee this already. It does not: the
+   * plugin resolves connect on any MTU change, including one the strap starts
+   * on its own. The Meilan asks for MTU 247 about 35 ms after connecting,
+   * while reading the services takes about a second without bonding, so
+   * connect resolved with no services and startNotifications failed with
+   * "Characteristic not found". Bonding hides the bug, because Android then
+   * keeps the services cached and has them before the MTU request arrives.
+   */
+  async function waitForHeartRate(id, ms) {
+    const until = Date.now() + ms;
+    for (;;) {
+      const services = await BleClient.getServices(id);
+      const hr = services.find((s) => s.uuid === HEART_RATE_SERVICE);
+      if (hr && hr.characteristics.some((c) => c.uuid === HEART_RATE_MEASUREMENT)) {
+        return;
+      }
+      // Android fills in the whole list at once when discovery ends, so a
+      // non-empty list without heart rate is final.
+      if (services.length > 0 || Date.now() >= until) {
+        throw new Error("Ese sensor no entrega pulso cardíaco.");
+      }
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
 
@@ -105,7 +181,12 @@ const Platform = (() => {
       const remembered = useSaved && isNative ? savedSensor() : null;
 
       if (remembered) {
-        // En Android se puede conectar directo por deviceId, sin escanear.
+        // No selector, but still a scan: see waitUntilSeen for why the id
+        // alone is not enough.
+        const seen = await waitUntilSeen(remembered.id, FIND_SAVED_MS);
+        if (!seen) {
+          throw new Error(`No encuentro ${remembered.name}. ¿Está puesta y encendida?`);
+        }
         device = { deviceId: remembered.id, name: remembered.name };
       } else {
         device = await BleClient.requestDevice({
@@ -113,18 +194,33 @@ const Platform = (() => {
         });
       }
 
+      // Only a connection already handed to the caller can "drop". A teardown
+      // during setup is ours, and the caller learns about it from the throw.
+      let ready = false;
       await BleClient.connect(device.deviceId, () => {
         deviceId = null;
-        if (onDisconnect) onDisconnect();
+        if (ready && onDisconnect) onDisconnect();
       });
       deviceId = device.deviceId;
 
-      await BleClient.startNotifications(
-        device.deviceId,
-        HEART_RATE_SERVICE,
-        HEART_RATE_MEASUREMENT,
-        (value) => onBpm(parseHeartRate(value))
-      );
+      try {
+        // The connect race in waitForHeartRate is in the Android plugin;
+        // Web Bluetooth reads the service itself in startNotifications.
+        if (isNative) await waitForHeartRate(device.deviceId, SERVICES_MS);
+        await BleClient.startNotifications(
+          device.deviceId,
+          HEART_RATE_SERVICE,
+          HEART_RATE_MEASUREMENT,
+          (value) => onBpm(parseHeartRate(value))
+        );
+      } catch (err) {
+        // Without this the strap stayed connected to the phone, silent, until
+        // the app went to the background, and Platform kept a deviceId that
+        // HR believed did not exist.
+        await this.disconnectHeartRate();
+        throw err;
+      }
+      ready = true;
 
       const name = device.name || "sensor";
       if (isNative) {
@@ -138,13 +234,16 @@ const Platform = (() => {
 
     async disconnectHeartRate() {
       if (!BleClient || !deviceId) return;
+      const id = deviceId;
+      // Two separate tries: when notifications never started, stopping them
+      // throws, and that must not skip the disconnect.
       try {
-        await BleClient.stopNotifications(
-          deviceId,
-          HEART_RATE_SERVICE,
-          HEART_RATE_MEASUREMENT
-        );
-        await BleClient.disconnect(deviceId);
+        await BleClient.stopNotifications(id, HEART_RATE_SERVICE, HEART_RATE_MEASUREMENT);
+      } catch (err) {
+        console.warn("No había notificaciones que detener", err);
+      }
+      try {
+        await BleClient.disconnect(id);
       } catch (err) {
         console.error("Error al desconectar el sensor", err);
       }
